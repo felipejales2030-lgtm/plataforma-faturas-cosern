@@ -267,7 +267,7 @@ app.get('/api/alertas', rota(async (req, res) => {
   const config = await lerConfiguracoes();
   const { rows } = await pool.query(`
     SELECT f.numero, f.uc, f.mes_referencia, to_char(f.vencimento, 'YYYY-MM-DD') AS vencimento, f.valor, f.status,
-           u.endereco, u.codigo_aneel, l.nome AS login_nome, c.nome AS carregador_nome
+           u.endereco, u.codigo_aneel, u.situacao, l.nome AS login_nome, c.nome AS carregador_nome
     FROM faturas f
     JOIN unidades u ON u.uc = f.uc
     LEFT JOIN logins l ON l.id = u.login_id

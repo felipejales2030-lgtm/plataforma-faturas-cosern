@@ -76,6 +76,7 @@ function calcularAlertas(faturas, config, hoje = hojeNoBrasil()) {
       item = {
         uc: f.uc,
         codigo_aneel: f.codigo_aneel,
+        situacao: f.situacao,
         endereco: f.endereco,
         login_nome: f.login_nome,
         carregador_nome: f.carregador_nome,

@@ -15,6 +15,7 @@ const formatarDoc = (d) =>
 const formatarUc = (item) => {
   let d = String((item && item.codigo_aneel) || '').replace(/\D/g, '');
   if (d.length < 4) d = String((item && item.uc) || '').replace(/\D/g, '');
+  d = d.replace(/^0+(?=\d{3})/, '');
   if (d.length < 4) return d;
   const corpo = d.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return `${corpo}-${d.slice(-2)}`;
@@ -169,7 +170,8 @@ function desenharUnidades() {
   const estacoes = estado.estacoes || [];
   const opcoes = (sel) => '<option value="">— escolher —</option>' +
     estacoes.map((e) => `<option value="${esc(e.id)}" ${e.id === sel ? 'selected' : ''}>${esc(e.nome || e.id)}</option>`).join('');
-  tb.innerHTML = estado.unidades.map((u) => {
+  // Unidades desligadas não aparecem aqui (as faturas pendentes delas continuam nos Alertas)
+  tb.innerHTML = estado.unidades.filter((u) => !/desligad/i.test(u.situacao || '')).map((u) => {
     const ligadas = u.carregador_id ? estacoes.filter((e) => e.carregador_id === u.carregador_id).map((e) => e.id) : [];
     const selects = (ligadas.length ? ligadas : ['']).map((id) => `<select data-uc="${esc(u.uc)}" class="sel-estacao">${opcoes(id)}</select>`).join('<br>');
     const mais = ligadas.length ? `<br><button class="secundario mini" data-mais="${esc(u.uc)}">+ outro carregador</button>` : '';
@@ -481,7 +483,7 @@ async function carregarAlertas() {
     ].join('');
     return `
       <div class="alerta ${i.nivel}">
-        <h3>${titulo[i.nivel]}: ${esc(i.carregador_nome || 'Sem carregador')} · UC ${esc(formatarUc(i))}</h3>
+        <h3>${titulo[i.nivel]}: ${esc(i.carregador_nome || 'Sem carregador')} · UC ${esc(formatarUc(i))}${/desligad/i.test(i.situacao || '') ? ' · UNIDADE DESLIGADA' : ''}</h3>
         <div class="ajuda">${esc(i.endereco)} · login ${esc(i.login_nome)}${i.qtd_vencidas ? ` · ${i.qtd_vencidas} vencida(s), total ${esc(real(i.valor_vencido))}` : ''}</div>
         <ul>${linhas}</ul>
       </div>`;
