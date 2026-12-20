@@ -17,7 +17,7 @@ if (!SENHA) {
 }
 
 const app = express();
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '20mb' }));
 app.use(cookieParser(SEGREDO));
 
 // ---------- Acesso ----------
@@ -190,7 +190,8 @@ app.put('/api/unidades/:uc', rota(async (req, res) => {
 // Última fatura de cada unidade (ligada) deste login que ainda não teve o PDF baixado.
 app.get('/api/faturas/para-baixar', rota(async (req, res) => {
   const { rows } = await pool.query(`
-    SELECT DISTINCT ON (f.uc) f.numero, f.uc, f.mes_referencia, f.pdf_baixado_em, f.pdf_indisponivel_em, u.endereco, u.login_id,
+    SELECT DISTINCT ON (f.uc) f.numero, f.uc, f.mes_referencia, f.pdf_baixado_em, f.pdf_indisponivel_em,
+           EXISTS (SELECT 1 FROM faturas_pdf p WHERE p.numero = f.numero) AS tem_pdf, u.endereco, u.login_id,
            l.documento, c.nome AS carregador_nome
     FROM faturas f
     JOIN unidades u ON u.uc = f.uc
@@ -198,12 +199,35 @@ app.get('/api/faturas/para-baixar', rota(async (req, res) => {
     LEFT JOIN carregadores c ON c.id = u.carregador_id
     WHERE u.login_id = $1 AND COALESCE(u.situacao, '') !~* 'deslig'
     ORDER BY f.uc, f.mes_referencia DESC NULLS LAST, f.vencimento DESC NULLS LAST`, [req.query.login_id]);
-  res.json(rows.filter((r) => !r.pdf_baixado_em && !r.pdf_indisponivel_em));
+  res.json(rows.filter((r) => !r.tem_pdf && !r.pdf_indisponivel_em));
 }));
 
 app.post('/api/faturas/:numero/baixada', rota(async (req, res) => {
   await pool.query('UPDATE faturas SET pdf_baixado_em = now(), pdf_indisponivel_em = NULL WHERE numero = $1', [req.params.numero]);
   res.json({ ok: true });
+}));
+
+// Guarda o PDF da fatura na plataforma (vem da extensão, em base64)
+app.post('/api/faturas/:numero/pdf', rota(async (req, res) => {
+  const bytes = Buffer.from(String(req.body.base64 || ''), 'base64');
+  if (bytes.length < 100 || bytes.subarray(0, 4).toString() !== '%PDF') return res.status(400).json({ erro: 'Arquivo não é um PDF.' });
+  await pool.query(
+    `INSERT INTO faturas_pdf (numero, pdf, tamanho) VALUES ($1, $2, $3)
+     ON CONFLICT (numero) DO UPDATE SET pdf = EXCLUDED.pdf, tamanho = EXCLUDED.tamanho, salvo_em = now()`,
+    [req.params.numero, bytes, bytes.length]);
+  await pool.query('UPDATE faturas SET pdf_baixado_em = now(), pdf_indisponivel_em = NULL WHERE numero = $1', [req.params.numero]);
+  res.json({ ok: true, tamanho: bytes.length });
+}));
+
+// Abre o PDF guardado (no navegador, de qualquer lugar)
+app.get('/api/faturas/:numero/pdf', rota(async (req, res) => {
+  const { rows } = await pool.query(`
+    SELECT p.pdf, f.uc, f.mes_referencia FROM faturas_pdf p JOIN faturas f ON f.numero = p.numero WHERE p.numero = $1`, [req.params.numero]);
+  if (!rows.length) return res.status(404).send('Este PDF ainda não foi guardado na plataforma.');
+  const nome = `${rows[0].mes_referencia || 'fatura'}_UC${String(rows[0].uc).replace(/^0+/, '')}.pdf`;
+  res.set('Content-Type', 'application/pdf');
+  res.set('Content-Disposition', `${req.query.baixar ? 'attachment' : 'inline'}; filename="${nome}"`);
+  res.send(rows[0].pdf);
 }));
 
 // A Cosern não libera o PDF desta fatura no site ("Fatura indisponível no canal digital"):
@@ -235,6 +259,7 @@ app.get('/api/faturas', rota(async (req, res) => {
   const where = filtros.length ? 'WHERE ' + filtros.join(' AND ') : '';
   const { rows } = await pool.query(`
     SELECT f.*, to_char(f.vencimento, 'YYYY-MM-DD') AS vencimento,
+           EXISTS (SELECT 1 FROM faturas_pdf p WHERE p.numero = f.numero) AS tem_pdf,
            to_char(f.data_pagamento, 'YYYY-MM-DD') AS data_pagamento,
            u.endereco, u.codigo_aneel, u.login_id, u.carregador_id, u.tipo, l.documento, l.nome AS login_nome, c.nome AS carregador_nome
     FROM faturas f

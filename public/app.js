@@ -64,7 +64,11 @@ window.addEventListener('message', (ev) => {
   } else if (m.tipo === 'BAIXOU') {
     const qual = m.uc ? `UC ${formatarUc({ uc: m.uc })}${m.mes ? ' ' + mesBR(m.mes) : ''}` : m.numero;
     log(m.ok ? `PDF baixado: ${m.arquivo}` : `Não baixei ${qual}: ${m.erro}`);
-    if (m.ok) api(`/faturas/${encodeURIComponent(m.numero)}/baixada`, { method: 'POST', body: {} }).catch(() => {});
+    if (m.ok && m.base64) {
+      api(`/faturas/${encodeURIComponent(m.numero)}/pdf`, { method: 'POST', body: { base64: m.base64 } })
+        .then(() => log(`PDF guardado na plataforma: ${qual}`))
+        .catch((e) => log(`Não consegui guardar o PDF de ${qual} na plataforma: ${e.message}`));
+    } else if (m.ok) api(`/faturas/${encodeURIComponent(m.numero)}/baixada`, { method: 'POST', body: {} }).catch(() => {});
     if (!m.ok && m.indisponivel) api(`/faturas/${encodeURIComponent(m.numero)}/indisponivel`, { method: 'POST', body: {} }).catch(() => {});
     clearTimeout(recarregarFaturasDepois);
     recarregarFaturasDepois = setTimeout(() => carregarFaturas().catch(() => {}), 3000);
@@ -507,7 +511,9 @@ function linhaFatura(f) {
         <td class="num">${esc(real(f.valor))}</td>
         <td><span class="situacao ${classe}">${esc(texto)}</span></td>
         <td>${esc(f.login_nome)}</td>
-        <td><button class="secundario" data-baixar-uma="${esc(f.numero)}" title="${f.pdf_baixado_em ? 'Já baixado; clique para baixar de novo' : f.pdf_indisponivel_em ? 'A Cosern não libera o PDF desta fatura no site. Clique para tentar de novo' : 'Baixar PDF'}">${f.pdf_baixado_em ? 'PDF ✓' : 'PDF'}</button>${f.pdf_indisponivel_em && !f.pdf_baixado_em ? '<br><span class="ajuda">indisponível na Cosern</span>' : ''}</td>
+        <td class="nowrap">${f.tem_pdf
+          ? `<a class="botao-link" href="/api/faturas/${encodeURIComponent(f.numero)}/pdf" target="_blank" rel="noopener">Abrir PDF</a>`
+          : `<button class="secundario" data-baixar-uma="${esc(f.numero)}" title="${f.pdf_indisponivel_em ? 'A Cosern não libera o PDF desta fatura no site. Clique para tentar de novo' : 'Buscar o PDF na Cosern e guardar na plataforma'}">Buscar PDF</button>${f.pdf_indisponivel_em ? '<br><span class="ajuda">indisponível na Cosern</span>' : ''}`}</td>
       </tr>`;
 }
 

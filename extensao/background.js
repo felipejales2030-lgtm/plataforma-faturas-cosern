@@ -90,7 +90,7 @@ chrome.runtime.onMessage.addListener((msg, sender, responder) => {
           filename: arquivo,
           conflictAction: 'overwrite',
         });
-        avisarPlataforma(plataformaTabId, { tipo: 'BAIXOU', ok: true, numero: item.numero, arquivo });
+        avisarPlataforma(plataformaTabId, { tipo: 'BAIXOU', ok: true, numero: item.numero, uc: item.uc, mes: item.mes, arquivo, base64: resposta.base64 });
       }
       return;
     }

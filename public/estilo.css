@@ -87,3 +87,4 @@ tr.editando input.ed-obs { width: 120px; }
 .escolha-fatura { margin: 4px 12px 4px 0; }
 #protocolo-faturas { margin: 10px 0; }
 tr.apagado td { opacity: .55; }
+.botao-link { display: inline-block; background: #00873e; color: #fff; padding: 5px 10px; border-radius: 6px; text-decoration: none; font-size: 13px; font-weight: 600; }
