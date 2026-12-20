@@ -91,36 +91,49 @@ async function sincronizarTupi({ desde } = {}) {
           ? new Date(ultima.getTime() - 3 * 86400000)
           : new Date(Date.now() - 395 * 86400000);
       }
-      // Busca em janelas de 15 dias (a API da Tupi falha com períodos longos)
+      // Busca em janelas de 15 dias (a API da Tupi falha com períodos longos).
+      // Se uma janela falhar, tenta dia por dia. Grava cada janela assim que chega.
       const semMs = (d) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-      const sessoes = [];
       const falhas = [];
+      let qtd = 0;
+      const gravar = async (lista) => {
+        for (const s of lista) {
+          const valor = s.total_cost ? (s.total_cost.incl_vat ?? s.total_cost.excl_vat) : null;
+          await pool.query(
+            `INSERT INTO recargas (id, estacao_id, inicio, fim, kwh, valor, status, atualizado_tupi)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (id) DO UPDATE SET estacao_id = EXCLUDED.estacao_id, inicio = EXCLUDED.inicio, fim = EXCLUDED.fim,
+               kwh = EXCLUDED.kwh, valor = EXCLUDED.valor, status = EXCLUDED.status, atualizado_tupi = EXCLUDED.atualizado_tupi`,
+            [String(s.id), String(s.location_id || s.evse_uid || ''), s.start_date_time || null, s.end_date_time || null,
+              s.kwh ?? null, valor, s.status || null, s.last_updated || null]
+          );
+        }
+        qtd += lista.length;
+      };
+      const janela = async (de, ate) => gravar(await buscarTudo('sessions', { date_from: semMs(de), date_to: semMs(ate) }));
       const agora = Date.now();
       for (let t = new Date(inicio).getTime(); t < agora; t += 15 * 86400000) {
-        const de = new Date(t);
-        const ate = new Date(Math.min(t + 15 * 86400000, agora));
+        const fimJanela = Math.min(t + 15 * 86400000, agora);
         try {
-          sessoes.push(...(await buscarTudo('sessions', { date_from: semMs(de), date_to: semMs(ate) })));
+          await janela(new Date(t), new Date(fimJanela));
         } catch (e) {
-          falhas.push(`${semMs(de).slice(0, 10)}: ${e.message}`);
-          console.error('Tupi sessions', semMs(de), semMs(ate), e.message);
+          console.error('Tupi: janela', semMs(new Date(t)), 'falhou, tentando dia por dia:', e.message);
+          for (let d = t; d < fimJanela; d += 86400000) {
+            try {
+              await janela(new Date(d), new Date(Math.min(d + 86400000, fimJanela)));
+            } catch (e2) {
+              falhas.push(semMs(new Date(d)).slice(0, 10));
+              console.error('Tupi: dia', semMs(new Date(d)).slice(0, 10), e2.message);
+            }
+          }
         }
       }
-      if (falhas.length && !sessoes.length) throw new Error(falhas[0]);
-      for (const s of sessoes) {
-        const valor = s.total_cost ? (s.total_cost.incl_vat ?? s.total_cost.excl_vat) : null;
-        await pool.query(
-          `INSERT INTO recargas (id, estacao_id, inicio, fim, kwh, valor, status, atualizado_tupi)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-           ON CONFLICT (id) DO UPDATE SET estacao_id = EXCLUDED.estacao_id, inicio = EXCLUDED.inicio, fim = EXCLUDED.fim,
-             kwh = EXCLUDED.kwh, valor = EXCLUDED.valor, status = EXCLUDED.status, atualizado_tupi = EXCLUDED.atualizado_tupi`,
-          [String(s.id), String(s.location_id || s.evse_uid || ''), s.start_date_time || null, s.end_date_time || null,
-            s.kwh ?? null, valor, s.status || null, s.last_updated || null]
-        );
-      }
+      if (falhas.length && !qtd) throw new Error('A Tupi não devolveu nenhuma recarga (erro 500).');
+      const sessoes = { length: qtd };
+
       await pool.query(
         'UPDATE sincronizacoes_tupi SET terminada_em = now(), estacoes = $1, recargas = $2, erro = $3 WHERE id = $4',
-        [locais.length, sessoes.length, falhas.length ? `Algumas janelas falharam: ${falhas.slice(0, 3).join('; ')}` : null, registro.id]
+        [locais.length, sessoes.length, falhas.length ? `A Tupi deu erro em ${falhas.length} dia(s), ex.: ${falhas.slice(0, 5).join(', ')}` : null, registro.id]
       );
       return { estacoes: locais.length, recargas: sessoes.length };
     } catch (e) {
