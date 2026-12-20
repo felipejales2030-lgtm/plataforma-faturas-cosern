@@ -91,10 +91,22 @@ async function sincronizarTupi({ desde } = {}) {
           ? new Date(ultima.getTime() - 3 * 86400000)
           : new Date(Date.now() - 395 * 86400000);
       }
-      const sessoes = await buscarTudo('sessions', {
-        date_from: new Date(inicio).toISOString(),
-        date_to: new Date().toISOString(),
-      });
+      // Busca em janelas de 15 dias (a API da Tupi falha com períodos longos)
+      const semMs = (d) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+      const sessoes = [];
+      const falhas = [];
+      const agora = Date.now();
+      for (let t = new Date(inicio).getTime(); t < agora; t += 15 * 86400000) {
+        const de = new Date(t);
+        const ate = new Date(Math.min(t + 15 * 86400000, agora));
+        try {
+          sessoes.push(...(await buscarTudo('sessions', { date_from: semMs(de), date_to: semMs(ate) })));
+        } catch (e) {
+          falhas.push(`${semMs(de).slice(0, 10)}: ${e.message}`);
+          console.error('Tupi sessions', semMs(de), semMs(ate), e.message);
+        }
+      }
+      if (falhas.length && !sessoes.length) throw new Error(falhas[0]);
       for (const s of sessoes) {
         const valor = s.total_cost ? (s.total_cost.incl_vat ?? s.total_cost.excl_vat) : null;
         await pool.query(
@@ -107,8 +119,8 @@ async function sincronizarTupi({ desde } = {}) {
         );
       }
       await pool.query(
-        'UPDATE sincronizacoes_tupi SET terminada_em = now(), estacoes = $1, recargas = $2 WHERE id = $3',
-        [locais.length, sessoes.length, registro.id]
+        'UPDATE sincronizacoes_tupi SET terminada_em = now(), estacoes = $1, recargas = $2, erro = $3 WHERE id = $4',
+        [locais.length, sessoes.length, falhas.length ? `Algumas janelas falharam: ${falhas.slice(0, 3).join('; ')}` : null, registro.id]
       );
       return { estacoes: locais.length, recargas: sessoes.length };
     } catch (e) {
