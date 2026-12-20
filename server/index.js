@@ -180,7 +180,7 @@ app.get('/api/faturas', rota(async (req, res) => {
   const { rows } = await pool.query(`
     SELECT f.*, to_char(f.vencimento, 'YYYY-MM-DD') AS vencimento,
            to_char(f.data_pagamento, 'YYYY-MM-DD') AS data_pagamento,
-           u.endereco, u.codigo_aneel, u.login_id, l.documento, l.nome AS login_nome, c.nome AS carregador_nome
+           u.endereco, u.codigo_aneel, u.login_id, u.carregador_id, l.documento, l.nome AS login_nome, c.nome AS carregador_nome
     FROM faturas f
     JOIN unidades u ON u.uc = f.uc
     LEFT JOIN logins l ON l.id = u.login_id

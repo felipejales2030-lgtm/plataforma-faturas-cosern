@@ -94,11 +94,11 @@
       <!-- FATURAS -->
       <section id="aba-faturas" class="aba escondido">
         <div class="cartao">
-          <h2>Faturas</h2>
+          <h2>Faturas por carregador</h2>
+          <div id="abas-carregadores" class="abas-carregadores"></div>
           <div class="filtros">
             <select id="filtro-login"><option value="">Todos os logins</option></select>
             <select id="filtro-mes"><option value="">Todos os meses</option></select>
-            <select id="filtro-carregador"><option value="">Todos os carregadores</option></select>
             <select id="filtro-status">
               <option value="">Todas as situações</option>
               <option value="aberta">Em aberto</option>
@@ -114,7 +114,7 @@
             <thead>
               <tr>
                 <th><input type="checkbox" id="marcar-todas"></th>
-                <th>Referência</th><th>Carregador</th><th>Unidade</th><th>Vencimento</th><th>Valor</th><th>Situação</th><th>Login</th><th></th>
+                <th>Referência</th><th>Unidade</th><th>Vencimento</th><th>Valor</th><th>Situação</th><th>Login</th><th></th>
               </tr>
             </thead>
             <tbody id="tabela-faturas"></tbody>

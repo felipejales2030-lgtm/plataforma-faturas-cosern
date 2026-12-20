@@ -103,7 +103,6 @@ async function carregarTudo() {
   desenharContratos();
   preencherSelect('#filtro-login', logins.map((l) => [l.id, l.nome]), 'Todos os logins');
   preencherSelect('#filtro-mes', meses.map((m) => [m, mesBR(m)]), 'Todos os meses');
-  preencherSelect('#filtro-carregador', carregadores.map((c) => [c.id, c.nome]), 'Todos os carregadores');
   desenharLogins();
   desenharUnidades();
   await Promise.all([carregarFaturas(), carregarAlertas(), carregarEstacoes(), carregarPainel()]);
@@ -259,7 +258,7 @@ $('#tabela-contratos').addEventListener('click', async (e) => {
 // ---------- Faturas ----------
 async function carregarFaturas() {
   const p = new URLSearchParams();
-  for (const [campo, sel] of [['login_id', '#filtro-login'], ['mes', '#filtro-mes'], ['carregador_id', '#filtro-carregador']]) {
+  for (const [campo, sel] of [['login_id', '#filtro-login'], ['mes', '#filtro-mes']]) {
     if ($(sel).value) p.set(campo, $(sel).value);
   }
   estado.faturas = await api('/faturas?' + p);
@@ -272,7 +271,11 @@ function situacaoDe(f) {
   return ['aberta', f.status || 'Em aberto'];
 }
 
-function faturasVisiveis() {
+// Aba de carregador escolhida: '' = todos, 'sem' = unidades sem carregador, ou o id do carregador
+estado.abaCarregador = '';
+const chaveCarregador = (f) => (f.carregador_id ? String(f.carregador_id) : 'sem');
+
+function faturasDoStatus() {
   const filtro = $('#filtro-status').value;
   return estado.faturas.filter((f) => {
     if (filtro === 'paga') return estaPaga(f.status);
@@ -281,29 +284,74 @@ function faturasVisiveis() {
   });
 }
 
+function faturasVisiveis() {
+  const lista = faturasDoStatus();
+  return estado.abaCarregador ? lista.filter((f) => chaveCarregador(f) === estado.abaCarregador) : lista;
+}
+
+function desenharAbasCarregadores() {
+  const grupos = new Map();
+  for (const f of faturasDoStatus()) {
+    const k = chaveCarregador(f);
+    if (!grupos.has(k)) grupos.set(k, { nome: f.carregador_nome || 'Sem carregador', qtd: 0, vencidas: 0 });
+    const g = grupos.get(k);
+    g.qtd++;
+    if (situacaoDe(f)[0] === 'vencida') g.vencidas++;
+  }
+  if (estado.abaCarregador && !grupos.has(estado.abaCarregador)) estado.abaCarregador = '';
+  const ordenados = [...grupos.entries()].sort((a, b) => (a[0] === 'sem') - (b[0] === 'sem') || a[1].nome.localeCompare(b[1].nome));
+  const botao = (k, nome, qtd, vencidas) => `<button class="aba-carregador ${estado.abaCarregador === k ? 'ativa' : ''}" data-aba-carregador="${esc(k)}">
+      ${esc(nome)} <span class="contagem">${qtd}</span>${vencidas ? `<span class="contagem vencida">${vencidas} vencida(s)</span>` : ''}</button>`;
+  $('#abas-carregadores').innerHTML = botao('', 'Todos', faturasDoStatus().length, 0) +
+    ordenados.map(([k, g]) => botao(k, g.nome, g.qtd, g.vencidas)).join('');
+}
+
+$('#abas-carregadores').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-aba-carregador]');
+  if (!b) return;
+  estado.abaCarregador = b.dataset.abaCarregador;
+  estado.selecionadas.clear();
+  desenharFaturas();
+});
+
 function desenharFaturas() {
+  desenharAbasCarregadores();
   const lista = faturasVisiveis();
   const tb = $('#tabela-faturas');
   if (!lista.length) {
-    tb.innerHTML = '<tr><td colspan="9" class="sem-dados">Nenhuma fatura com esses filtros.</td></tr>';
+    tb.innerHTML = '<tr><td colspan="8" class="sem-dados">Nenhuma fatura com esses filtros.</td></tr>';
   } else {
-    tb.innerHTML = lista.map((f) => {
+    // Agrupa por carregador, com um título e o total de cada um
+    const grupos = new Map();
+    for (const f of lista) {
+      const k = chaveCarregador(f);
+      if (!grupos.has(k)) grupos.set(k, { nome: f.carregador_nome || 'Sem carregador', itens: [] });
+      grupos.get(k).itens.push(f);
+    }
+    const ordenados = [...grupos.entries()].sort((a, b) => (a[0] === 'sem') - (b[0] === 'sem') || a[1].nome.localeCompare(b[1].nome));
+    tb.innerHTML = ordenados.map(([, g]) => {
+      const total = g.itens.reduce((s, f) => s + Number(f.valor || 0), 0);
+      const emAberto = g.itens.filter((f) => !estaPaga(f.status)).reduce((s, f) => s + Number(f.valor || 0), 0);
+      return `<tr class="grupo"><td colspan="8">${esc(g.nome)} <span class="ajuda">· ${g.itens.length} fatura(s) · total ${esc(real(total))}${emAberto ? ` · em aberto ${esc(real(emAberto))}` : ''}</span></td></tr>` +
+        g.itens.map(linhaFatura).join('');
+    }).join('');
+  }
+  atualizarSelecao();
+}
+
+function linhaFatura(f) {
       const [classe, texto] = situacaoDe(f);
       return `
       <tr>
         <td><input type="checkbox" data-numero="${esc(f.numero)}" ${estado.selecionadas.has(f.numero) ? 'checked' : ''}></td>
         <td>${esc(mesBR(f.mes_referencia))}</td>
-        <td>${esc(f.carregador_nome || '—')}</td>
-        <td>${esc(formatarUc(f))}<br><span class="ajuda">${esc(f.endereco)}</span></td>
+        <td><span class="nowrap">${esc(formatarUc(f))}</span><br><span class="ajuda">${esc(f.endereco)}</span></td>
         <td>${esc(dataBR(f.vencimento))}</td>
         <td class="num">${esc(real(f.valor))}</td>
         <td><span class="situacao ${classe}">${esc(texto)}</span></td>
         <td>${esc(f.login_nome)}</td>
         <td><button class="secundario" data-baixar-uma="${esc(f.numero)}">PDF</button></td>
       </tr>`;
-    }).join('');
-  }
-  atualizarSelecao();
 }
 
 function atualizarSelecao() {
@@ -312,7 +360,7 @@ function atualizarSelecao() {
   $('#info-selecao').textContent = n ? `${n} fatura(s) selecionada(s)` : '';
 }
 
-for (const sel of ['#filtro-login', '#filtro-mes', '#filtro-carregador']) {
+for (const sel of ['#filtro-login', '#filtro-mes']) {
   $(sel).addEventListener('change', () => { estado.selecionadas.clear(); carregarFaturas(); });
 }
 $('#filtro-status').addEventListener('change', () => { estado.selecionadas.clear(); desenharFaturas(); });

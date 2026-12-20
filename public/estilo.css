@@ -65,3 +65,9 @@ button.mini { padding: 3px 8px; font-size: 12px; margin-top: 4px; }
 select.sel-estacao { max-width: 340px; margin: 2px 0; }
 .salvo { color: #00873e; font-weight: 600; font-size: 13px; margin-left: 8px; }
 .nowrap { white-space: nowrap; }
+.abas-carregadores { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 14px; }
+.aba-carregador { background: #f1f4f2; color: #34433b; border: 1px solid #dde3e0; border-radius: 99px; padding: 6px 12px; font-size: 13px; }
+.aba-carregador.ativa { background: #00873e; color: #fff; border-color: #00873e; }
+.contagem { display: inline-block; margin-left: 6px; font-size: 11px; background: rgba(0,0,0,.08); border-radius: 99px; padding: 1px 7px; }
+.contagem.vencida { background: #fde3e1; color: #9c1c14; }
+tr.grupo td { background: #eef5f1; font-weight: 700; color: #1d2a24; padding-top: 10px; }
