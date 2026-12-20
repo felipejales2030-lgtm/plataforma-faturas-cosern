@@ -27,7 +27,8 @@
     <div id="faixa-alerta" class="faixa escondido"></div>
 
     <nav>
-      <button data-aba="alertas" class="ativa">Alertas</button>
+      <button data-aba="painel" class="ativa">Painel de lucro</button>
+      <button data-aba="alertas">Alertas</button>
       <button data-aba="faturas">Faturas</button>
       <button data-aba="unidades">Unidades x Carregador</button>
       <button data-aba="contratos">Contratos dos locais</button>
@@ -35,8 +36,47 @@
     </nav>
 
     <main>
+      <!-- PAINEL -->
+      <section id="aba-painel" class="aba">
+        <div class="cartao">
+          <div class="acoes">
+            <h2 style="margin:0;flex:1">Lucro por carregador</h2>
+            <label class="inline">Mês de uso <select id="painel-mes"></select></label>
+          </div>
+          <div id="painel-resumo" class="resumo"></div>
+          <div id="painel-pendencias"></div>
+          <table>
+            <thead>
+              <tr>
+                <th>Carregador</th><th class="num">Recargas</th><th class="num">kWh vendido</th><th class="num">Receita</th>
+                <th class="num">Energia Cosern</th><th class="num">Local (comissão/aluguel)</th><th class="num">Lucro</th><th class="num">Margem</th><th>Situação</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-painel"></tbody>
+            <tfoot id="rodape-painel"></tfoot>
+          </table>
+        </div>
+        <div class="cartao">
+          <h2>Últimos 12 meses (todos os carregadores)</h2>
+          <table>
+            <thead><tr><th>Mês</th><th class="num">kWh vendido</th><th class="num">Receita</th><th class="num">Energia</th><th class="num">Local</th><th class="num">Lucro</th><th>Situação</th></tr></thead>
+            <tbody id="tabela-historico"></tbody>
+          </table>
+        </div>
+        <div class="cartao como-ler">
+          <h2>Como ler este painel</h2>
+          <ul>
+            <li><b>Mês de uso</b>: tudo é contado no mês em que a energia foi usada, não quando o dinheiro entrou ou saiu.</li>
+            <li><b>Receita</b>: recargas feitas pelos clientes no mês (dados da Tupi), mesmo que o repasse caia no mês seguinte.</li>
+            <li><b>Energia Cosern</b>: cada conta é dividida pelos dias do período de leitura, e cada mês recebe os dias que são dele. Dias que ainda não têm conta usam a média diária das últimas contas da unidade (<i>estimado</i>).</li>
+            <li><b>Local</b>: % das recargas e/ou aluguel fixo do contrato válido no mês (aba Contratos dos locais), mesmo que seja pago até o 5º dia útil do mês seguinte.</li>
+            <li><b>Provisório</b>: falta alguma conta da Cosern ou o mês ainda não acabou; os números podem mudar. <b>Fechado</b>: todas as contas do mês já chegaram.</li>
+          </ul>
+        </div>
+      </section>
+
       <!-- ALERTAS -->
-      <section id="aba-alertas" class="aba">
+      <section id="aba-alertas" class="aba escondido">
         <div class="cartao">
           <h2>Faturas vencidas e a vencer</h2>
           <p class="ajuda">Os alertas usam os dados da última atualização de cada login. Atualize na aba <b>Logins Cosern</b>.</p>
@@ -91,6 +131,19 @@
             <button type="submit">Adicionar carregador</button>
           </form>
           <div id="lista-carregadores" class="chips"></div>
+        </div>
+        <div class="cartao">
+          <h2>Estações da Tupi x Carregador</h2>
+          <div class="acoes">
+            <button id="botao-tupi">Atualizar recargas da Tupi</button>
+            <button id="botao-criar-carregadores" class="secundario">Criar carregadores a partir das estações</button>
+            <span id="status-tupi" class="ajuda"></span>
+          </div>
+          <p class="ajuda">As recargas são puxadas sozinhas da Tupi a cada 6 horas. Ligue cada estação ao carregador certo para a receita entrar no painel.</p>
+          <table>
+            <thead><tr><th>Estação (Tupi)</th><th>Endereço</th><th class="num">Recargas</th><th>Última recarga</th><th>Carregador</th></tr></thead>
+            <tbody id="tabela-estacoes"></tbody>
+          </table>
         </div>
         <div class="cartao">
           <h2>A qual carregador pertence cada unidade</h2>

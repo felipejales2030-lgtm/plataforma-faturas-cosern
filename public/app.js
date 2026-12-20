@@ -13,7 +13,8 @@ const formatarDoc = (d) =>
   d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
 // Mostra o "Número da Unidade Consumidora" como no site (ex.: 2.360.464.032-02)
 const formatarUc = (item) => {
-  const d = String((item && (item.codigo_aneel || item.uc)) || '').replace(/\D/g, '');
+  let d = String((item && item.codigo_aneel) || '').replace(/\D/g, '');
+  if (d.length < 4) d = String((item && item.uc) || '').replace(/\D/g, '');
   if (d.length < 4) return d;
   const corpo = d.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return `${corpo}-${d.slice(-2)}`;
@@ -105,7 +106,7 @@ async function carregarTudo() {
   desenharLogins();
   desenharCarregadores();
   desenharUnidades();
-  await Promise.all([carregarFaturas(), carregarAlertas()]);
+  await Promise.all([carregarFaturas(), carregarAlertas(), carregarEstacoes(), carregarPainel()]);
 }
 
 function preencherSelect(sel, opcoes, rotulo) {
@@ -346,6 +347,136 @@ function baixar(numeros) {
     enviarExtensao({ tipo: 'BAIXAR', login: { id: grupo.id, documento: grupo.documento }, itens: grupo.itens });
   }
   alert(`Pedi ${numeros.length} PDF(s) para a extensão. Acompanhe na aba Logins Cosern.`);
+}
+
+// ---------- Tupi ----------
+async function carregarEstacoes() {
+  const [estacoes, st] = await Promise.all([api('/estacoes'), api('/tupi/status')]);
+  estado.estacoes = estacoes;
+  const tb = $('#tabela-estacoes');
+  const opcoes = (sel) => '<option value="">— escolher —</option>' +
+    estado.carregadores.map((c) => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}</option>`).join('');
+  tb.innerHTML = estacoes.length
+    ? estacoes.map((e) => `
+      <tr>
+        <td>${esc(e.nome || e.id)}<br><span class="ajuda">${esc(e.id)}</span></td>
+        <td>${esc([e.endereco, e.cidade].filter(Boolean).join(', '))}</td>
+        <td class="num">${e.qtd_recargas}</td>
+        <td>${e.ultima_recarga ? new Date(e.ultima_recarga).toLocaleDateString('pt-BR') : '—'}</td>
+        <td><select data-estacao="${esc(e.id)}">${opcoes(e.carregador_id)}</select></td>
+      </tr>`).join('')
+    : '<tr><td colspan="5" class="sem-dados">Nenhuma estação ainda. Clique em "Atualizar recargas da Tupi".</td></tr>';
+  let txt = st.configurado ? '' : 'Falta a variável TUPI_TOKEN no Railway. ';
+  if (st.ultima) {
+    txt += st.ultima.erro
+      ? `Última tentativa deu erro: ${st.ultima.erro}`
+      : `Última atualização: ${new Date(st.ultima.terminada_em || st.ultima.iniciada_em).toLocaleString('pt-BR')} · ${st.recargas} recargas guardadas`;
+  }
+  $('#status-tupi').textContent = txt;
+}
+
+$('#tabela-estacoes').addEventListener('change', async (e) => {
+  const id = e.target.dataset.estacao;
+  if (!id) return;
+  await api('/estacoes/' + encodeURIComponent(id), { method: 'PUT', body: { carregador_id: e.target.value || null } });
+  await carregarTudo();
+});
+
+$('#botao-tupi').addEventListener('click', async (e) => {
+  const b = e.target;
+  b.disabled = true;
+  $('#status-tupi').textContent = 'Buscando na Tupi… pode levar alguns minutos na primeira vez.';
+  try {
+    const r = await api('/tupi/sincronizar', { method: 'POST', body: {} });
+    $('#status-tupi').textContent = `Pronto: ${r.estacoes} estações e ${r.recargas} recargas recebidas.`;
+    await carregarTudo();
+  } catch (err) {
+    $('#status-tupi').textContent = 'Erro: ' + err.message;
+  } finally {
+    b.disabled = false;
+  }
+});
+
+$('#botao-criar-carregadores').addEventListener('click', async () => {
+  if (!confirm('Criar um carregador com o nome de cada estação da Tupi que ainda não está ligada a nenhum?')) return;
+  const r = await api('/estacoes/criar-carregadores', { method: 'POST', body: {} });
+  alert(`${r.criados} carregador(es) criados e ligados às estações.`);
+  await carregarTudo();
+});
+
+// ---------- Painel ----------
+let painel = null;
+async function carregarPainel() {
+  painel = await api('/painel?meses=12');
+  const sel = $('#painel-mes');
+  const atual = sel.value;
+  sel.innerHTML = [...painel.meses].reverse().map((m) => `<option value="${m}">${mesBR(m)}${m === painel.mes_atual ? ' (atual)' : ''}</option>`).join('');
+  // Por padrão mostra o último mês que já acabou
+  const padrao = painel.meses[painel.meses.length - 2] || painel.meses[0];
+  sel.value = atual && painel.meses.includes(atual) ? atual : padrao;
+  desenharPainel();
+}
+$('#painel-mes').addEventListener('change', desenharPainel);
+
+const etiquetaSituacao = (s) => s === 'fechado' ? '<span class="situacao fechado">Fechado</span>' : '<span class="situacao provisorio">Provisório</span>';
+const pct = (n) => (n === null || n === undefined ? '—' : `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
+const kwh = (n) => Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+
+function desenharPainel() {
+  if (!painel) return;
+  const mes = $('#painel-mes').value;
+  const linhas = painel.carregadores.map((c) => ({ nome: c.nome, ...c.meses[mes] }));
+  const t = painel.totais[mes];
+  const margem = t.receita ? (t.lucro / t.receita) * 100 : null;
+
+  $('#painel-resumo').innerHTML = [
+    ['Receita das recargas', real(t.receita)],
+    ['Energia Cosern', real(t.energia)],
+    ['Comissão/aluguel dos locais', real(t.custo_local)],
+    ['Lucro', real(t.lucro), t.lucro < 0],
+    ['Margem', pct(margem), margem !== null && margem < 0],
+  ].map(([r, v, neg]) => `<div class="kpi"><div class="rotulo">${r}</div><div class="valor ${neg ? 'negativo' : ''}">${v}</div></div>`).join('') +
+    `<div class="kpi"><div class="rotulo">Situação do mês</div><div class="valor">${t.provisorio ? 'Provisório' : 'Fechado'}</div></div>`;
+
+  const p = painel.pendencias || {};
+  const avisos = [];
+  if (p.estacoes_sem_carregador) avisos.push(`${p.estacoes_sem_carregador} estação(ões) da Tupi sem carregador: a receita delas não entra no painel.`);
+  if (p.unidades_sem_carregador) avisos.push(`${p.unidades_sem_carregador} unidade(s) da Cosern sem carregador: a energia delas não entra no painel.`);
+  const semContrato = linhas.filter((l) => l.sem_contrato && l.receita > 0).map((l) => l.nome);
+  if (semContrato.length) avisos.push(`Sem regra de comissão/aluguel: ${semContrato.join(', ')}.`);
+  if (p.ultimo_erro_tupi) avisos.push(`Erro na última busca da Tupi: ${p.ultimo_erro_tupi}`);
+  $('#painel-pendencias').innerHTML = avisos.map((a) => `<div class="pendencia">${esc(a)}</div>`).join('');
+
+  const tb = $('#tabela-painel');
+  if (!linhas.length) {
+    tb.innerHTML = '<tr><td colspan="9" class="sem-dados">Cadastre os carregadores e ligue as estações e unidades a eles.</td></tr>';
+    $('#rodape-painel').innerHTML = '';
+  } else {
+    linhas.sort((a, b) => b.lucro - a.lucro);
+    tb.innerHTML = linhas.map((l) => `
+      <tr>
+        <td>${esc(l.nome)}</td>
+        <td class="num">${l.recargas}</td>
+        <td class="num">${kwh(l.kwh)}</td>
+        <td class="num">${real(l.receita)}</td>
+        <td class="num">${real(l.energia)}${l.energia_estimada > 0 ? `<span class="estimado">${real(l.energia_estimada)} estimado</span>` : ''}</td>
+        <td class="num">${real(l.custo_local)}${l.comissao_percentual ? `<span class="ajuda" style="display:block">${pct(l.comissao_percentual)}${l.aluguel ? ' + aluguel' : ''}</span>` : l.aluguel ? '<span class="ajuda" style="display:block">aluguel</span>' : ''}</td>
+        <td class="num ${l.lucro < 0 ? 'negativo' : ''}">${real(l.lucro)}</td>
+        <td class="num">${pct(l.margem)}</td>
+        <td>${etiquetaSituacao(l.situacao)}</td>
+      </tr>`).join('');
+    $('#rodape-painel').innerHTML = `
+      <tr><td>Total</td><td class="num">${linhas.reduce((s, l) => s + l.recargas, 0)}</td><td class="num">${kwh(t.kwh)}</td>
+      <td class="num">${real(t.receita)}</td><td class="num">${real(t.energia)}</td><td class="num">${real(t.custo_local)}</td>
+      <td class="num ${t.lucro < 0 ? 'negativo' : ''}">${real(t.lucro)}</td><td class="num">${pct(margem)}</td><td></td></tr>`;
+  }
+
+  $('#tabela-historico').innerHTML = [...painel.meses].reverse().map((m) => {
+    const x = painel.totais[m];
+    return `<tr><td>${mesBR(m)}</td><td class="num">${kwh(x.kwh)}</td><td class="num">${real(x.receita)}</td><td class="num">${real(x.energia)}</td>
+      <td class="num">${real(x.custo_local)}</td><td class="num ${x.lucro < 0 ? 'negativo' : ''}">${real(x.lucro)}</td>
+      <td>${!x.receita && !x.energia ? '<span class="ajuda">sem dados</span>' : etiquetaSituacao(x.provisorio ? 'provisorio' : 'fechado')}</td></tr>`;
+  }).join('');
 }
 
 // ---------- Alertas ----------

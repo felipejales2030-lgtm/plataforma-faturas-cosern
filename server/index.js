@@ -4,6 +4,8 @@ const express = require('express');
 const cookieParser = require('cookie-parser');
 const { pool, migrate } = require('./db');
 const { calcularAlertas, normalizarFatura, normalizarUnidade } = require('./regras');
+const { migrarTupi, sincronizarTupi, agendarTupi } = require('./tupi');
+const { montarPainel } = require('./painel');
 
 const PORT = process.env.PORT || 3000;
 const SENHA = process.env.APP_PASSWORD;
@@ -272,12 +274,64 @@ app.get('/api/alertas', rota(async (req, res) => {
   res.json(calcularAlertas(rows, config));
 }));
 
+// ---------- Tupi: estações e recargas ----------
+app.get('/api/estacoes', rota(async (req, res) => {
+  const { rows } = await pool.query(`
+    SELECT e.*, c.nome AS carregador_nome,
+      (SELECT count(*) FROM recargas r WHERE r.estacao_id = e.id)::int AS qtd_recargas,
+      (SELECT max(r.inicio) FROM recargas r WHERE r.estacao_id = e.id) AS ultima_recarga
+    FROM estacoes e LEFT JOIN carregadores c ON c.id = e.carregador_id
+    ORDER BY e.nome`);
+  res.json(rows);
+}));
+
+app.put('/api/estacoes/:id', rota(async (req, res) => {
+  const carregadorId = req.body.carregador_id ? Number(req.body.carregador_id) : null;
+  await pool.query('UPDATE estacoes SET carregador_id = $1 WHERE id = $2', [carregadorId, req.params.id]);
+  res.json({ ok: true });
+}));
+
+// Cria um carregador para cada estação da Tupi que ainda não tem carregador
+app.post('/api/estacoes/criar-carregadores', rota(async (req, res) => {
+  const { rows } = await pool.query('SELECT id, nome FROM estacoes WHERE carregador_id IS NULL');
+  for (const e of rows) {
+    const nome = (e.nome || e.id).trim();
+    const { rows: [c] } = await pool.query(
+      `INSERT INTO carregadores (nome) VALUES ($1) ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome RETURNING id`,
+      [nome]
+    );
+    await pool.query('UPDATE estacoes SET carregador_id = $1 WHERE id = $2', [c.id, e.id]);
+  }
+  res.json({ criados: rows.length });
+}));
+
+app.post('/api/tupi/sincronizar', rota(async (req, res) => {
+  const desde = req.body && req.body.desde ? new Date(req.body.desde) : undefined;
+  res.json(await sincronizarTupi({ desde }));
+}));
+
+app.get('/api/tupi/status', rota(async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM sincronizacoes_tupi ORDER BY id DESC LIMIT 1');
+  const { rows: [t] } = await pool.query('SELECT count(*)::int AS recargas, min(inicio) AS primeira_recarga, max(inicio) AS ultima_recarga FROM recargas');
+  res.json({ configurado: !!process.env.TUPI_TOKEN, ultima: rows[0] || null, ...t });
+}));
+
+// ---------- Painel de lucro ----------
+app.get('/api/painel', rota(async (req, res) => {
+  const meses = Math.min(24, Math.max(1, Number(req.query.meses) || 12));
+  res.json(await montarPainel(meses));
+}));
+
 // ---------- Site ----------
 app.get('/saude', (req, res) => res.send('ok'));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 migrate()
-  .then(() => app.listen(PORT, () => console.log(`Plataforma no ar na porta ${PORT}`)))
+  .then(migrarTupi)
+  .then(() => {
+    app.listen(PORT, () => console.log(`Plataforma no ar na porta ${PORT}`));
+    agendarTupi();
+  })
   .catch((e) => {
     console.error('Erro ao preparar o banco:', e);
     process.exit(1);
