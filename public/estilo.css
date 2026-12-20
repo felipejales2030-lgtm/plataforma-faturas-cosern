@@ -61,3 +61,5 @@ tfoot td { font-weight: 700; border-top: 2px solid #dde3e0; }
 .como-ler li { margin: 4px 0; }
 .situacao.provisorio { background: #fff4d6; color: #6b4e00; }
 .situacao.fechado { background: #e2f4e9; color: #00602c; }
+button.mini { padding: 3px 8px; font-size: 12px; margin-top: 4px; }
+select.sel-estacao { max-width: 340px; margin: 2px 0; }

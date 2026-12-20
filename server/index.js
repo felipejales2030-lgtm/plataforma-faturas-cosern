@@ -291,6 +291,69 @@ app.put('/api/estacoes/:id', rota(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// Liga uma unidade consumidora a uma ou mais estações da Tupi.
+// Unidade e estações ficam no mesmo "carregador" (grupo usado no painel e nos contratos).
+app.put('/api/unidades/:uc/estacoes', rota(async (req, res) => {
+  const uc = req.params.uc;
+  const ids = [...new Set((req.body.estacoes || []).map(String).filter(Boolean))];
+  const cliente = await pool.connect();
+  try {
+    await cliente.query('BEGIN');
+    const { rows: [unidade] } = await cliente.query('SELECT carregador_id FROM unidades WHERE uc = $1', [uc]);
+    if (!unidade) throw new Error('Unidade não encontrada');
+    const antigo = unidade.carregador_id;
+
+    if (!ids.length) {
+      await cliente.query('UPDATE unidades SET carregador_id = NULL WHERE uc = $1', [uc]);
+      if (antigo) {
+        const { rows: [outros] } = await cliente.query('SELECT count(*)::int AS n FROM unidades WHERE carregador_id = $1', [antigo]);
+        if (!outros.n) await cliente.query('UPDATE estacoes SET carregador_id = NULL WHERE carregador_id = $1', [antigo]);
+      }
+    } else {
+      const { rows: estacoes } = await cliente.query('SELECT id, nome, carregador_id FROM estacoes WHERE id = ANY($1)', [ids]);
+      // Se alguma estação já está num grupo (outra unidade do mesmo local), entra nesse grupo
+      let alvo = (estacoes.find((e) => e.carregador_id) || {}).carregador_id || antigo;
+      if (!alvo) {
+        const { rows: [novo] } = await cliente.query(
+          `INSERT INTO carregadores (nome) VALUES ($1) ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome RETURNING id`,
+          [estacoes.map((e) => (e.nome || e.id).trim()).join(' + ') || uc]
+        );
+        alvo = novo.id;
+      }
+      if (antigo === alvo) {
+        await cliente.query('UPDATE estacoes SET carregador_id = NULL WHERE carregador_id = $1 AND NOT (id = ANY($2))', [alvo, ids]);
+      }
+      // Estação escolhida que já era de outro grupo: junta os grupos (mesmo local, mais de uma conta de energia)
+      for (const outro of new Set(estacoes.map((e) => e.carregador_id).filter((c) => c && c !== alvo))) {
+        await cliente.query('UPDATE unidades SET carregador_id = $1 WHERE carregador_id = $2', [alvo, outro]);
+        await cliente.query('UPDATE estacoes SET carregador_id = $1 WHERE carregador_id = $2', [alvo, outro]);
+        await cliente.query(
+          `UPDATE contratos SET carregador_id = $1 WHERE carregador_id = $2
+             AND inicio NOT IN (SELECT inicio FROM contratos WHERE carregador_id = $1)`, [alvo, outro]);
+      }
+      await cliente.query('UPDATE estacoes SET carregador_id = $1 WHERE id = ANY($2)', [alvo, ids]);
+      await cliente.query('UPDATE unidades SET carregador_id = $1 WHERE uc = $2', [alvo, uc]);
+      // Nome do grupo = nomes das estações
+      const { rows: nomes } = await cliente.query('SELECT coalesce(nome, id) AS nome FROM estacoes WHERE carregador_id = $1 ORDER BY nome', [alvo]);
+      const nome = nomes.map((n) => n.nome.trim()).join(' + ');
+      const { rows: [conflito] } = await cliente.query('SELECT id FROM carregadores WHERE nome = $1 AND id <> $2', [nome, alvo]);
+      if (nome && !conflito) await cliente.query('UPDATE carregadores SET nome = $1 WHERE id = $2', [nome, alvo]);
+    }
+    // Apaga grupos que ficaram vazios e sem contrato
+    await cliente.query(`
+      DELETE FROM carregadores c WHERE NOT EXISTS (SELECT 1 FROM unidades u WHERE u.carregador_id = c.id)
+        AND NOT EXISTS (SELECT 1 FROM estacoes e WHERE e.carregador_id = c.id)
+        AND NOT EXISTS (SELECT 1 FROM contratos ct WHERE ct.carregador_id = c.id)`);
+    await cliente.query('COMMIT');
+  } catch (e) {
+    await cliente.query('ROLLBACK');
+    throw e;
+  } finally {
+    cliente.release();
+  }
+  res.json({ ok: true });
+}));
+
 // Cria um carregador para cada estação da Tupi que ainda não tem carregador
 app.post('/api/estacoes/criar-carregadores', rota(async (req, res) => {
   const { rows } = await pool.query('SELECT id, nome FROM estacoes WHERE carregador_id IS NULL');

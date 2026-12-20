@@ -125,31 +125,18 @@
       <!-- UNIDADES -->
       <section id="aba-unidades" class="aba escondido">
         <div class="cartao">
-          <h2>Carregadores</h2>
-          <form id="form-carregador" class="linha">
-            <input id="nome-carregador" placeholder="Nome do carregador (ex.: Posto Ponta Negra)" required>
-            <button type="submit">Adicionar carregador</button>
-          </form>
-          <div id="lista-carregadores" class="chips"></div>
-        </div>
-        <div class="cartao">
-          <h2>Estações da Tupi x Carregador</h2>
+          <h2>Carregadores da Tupi</h2>
           <div class="acoes">
-            <button id="botao-tupi">Atualizar recargas da Tupi</button>
-            <button id="botao-criar-carregadores" class="secundario">Criar carregadores a partir das estações</button>
+            <button id="botao-tupi">Atualizar dados da Tupi agora</button>
             <span id="status-tupi" class="ajuda"></span>
           </div>
-          <p class="ajuda">As recargas são puxadas sozinhas da Tupi a cada 6 horas. Ligue cada estação ao carregador certo para a receita entrar no painel.</p>
-          <table>
-            <thead><tr><th>Estação (Tupi)</th><th>Endereço</th><th class="num">Recargas</th><th>Última recarga</th><th>Carregador</th></tr></thead>
-            <tbody id="tabela-estacoes"></tbody>
-          </table>
+          <p class="ajuda">Os carregadores e as recargas vêm sozinhos da Tupi a cada 6 horas.</p>
         </div>
         <div class="cartao">
-          <h2>A qual carregador pertence cada unidade</h2>
-          <p class="ajuda">Escolha o carregador de cada unidade consumidora. Fica gravado para as próximas vezes.</p>
+          <h2>Qual carregador da Tupi fica em cada unidade consumidora</h2>
+          <p class="ajuda">Escolha o carregador da Tupi de cada unidade. Salva na hora e fica gravado. Se a mesma conta de energia alimenta dois carregadores, use "+ outro carregador".</p>
           <table>
-            <thead><tr><th>Unidade</th><th>Endereço</th><th>Situação</th><th>Login</th><th>Carregador</th></tr></thead>
+            <thead><tr><th>Unidade</th><th>Endereço</th><th>Situação</th><th>Login</th><th>Carregador na Tupi</th></tr></thead>
             <tbody id="tabela-unidades"></tbody>
           </table>
         </div>

@@ -104,7 +104,6 @@ async function carregarTudo() {
   preencherSelect('#filtro-mes', meses.map((m) => [m, mesBR(m)]), 'Todos os meses');
   preencherSelect('#filtro-carregador', carregadores.map((c) => [c.id, c.nome]), 'Todos os carregadores');
   desenharLogins();
-  desenharCarregadores();
   desenharUnidades();
   await Promise.all([carregarFaturas(), carregarAlertas(), carregarEstacoes(), carregarPainel()]);
 }
@@ -161,50 +160,48 @@ $('#tabela-logins').addEventListener('click', async (e) => {
 });
 
 // ---------- Carregadores e unidades ----------
-function desenharCarregadores() {
-  $('#lista-carregadores').innerHTML = estado.carregadores.length
-    ? estado.carregadores.map((c) => `<span class="chip">${esc(c.nome)}<button title="Remover" data-apagar-carregador="${c.id}">×</button></span>`).join('')
-    : '<span class="sem-dados">Nenhum carregador cadastrado.</span>';
-}
-
-$('#form-carregador').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  await api('/carregadores', { method: 'POST', body: { nome: $('#nome-carregador').value } });
-  e.target.reset();
-  await carregarTudo();
-});
-
-$('#lista-carregadores').addEventListener('click', async (e) => {
-  const id = e.target.dataset.apagarCarregador;
-  if (id && confirm('Remover este carregador? As unidades ligadas a ele ficam sem carregador.')) {
-    await api('/carregadores/' + id, { method: 'DELETE' });
-    await carregarTudo();
-  }
-});
-
 function desenharUnidades() {
   const tb = $('#tabela-unidades');
   if (!estado.unidades.length) {
-    tb.innerHTML = '<tr><td colspan="5" class="sem-dados">As unidades aparecem aqui depois do primeiro "Entrar e atualizar".</td></tr>';
+    tb.innerHTML = '<tr><td colspan="5" class="sem-dados">As unidades aparecem aqui depois do primeiro "Entrar e atualizar" na aba Logins Cosern.</td></tr>';
     return;
   }
+  const estacoes = estado.estacoes || [];
   const opcoes = (sel) => '<option value="">— escolher —</option>' +
-    estado.carregadores.map((c) => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}</option>`).join('');
-  tb.innerHTML = estado.unidades.map((u) => `
+    estacoes.map((e) => `<option value="${esc(e.id)}" ${e.id === sel ? 'selected' : ''}>${esc(e.nome || e.id)}</option>`).join('');
+  tb.innerHTML = estado.unidades.map((u) => {
+    const ligadas = u.carregador_id ? estacoes.filter((e) => e.carregador_id === u.carregador_id).map((e) => e.id) : [];
+    const selects = (ligadas.length ? ligadas : ['']).map((id) => `<select data-uc="${esc(u.uc)}" class="sel-estacao">${opcoes(id)}</select>`).join('<br>');
+    const mais = ligadas.length ? `<br><button class="secundario mini" data-mais="${esc(u.uc)}">+ outro carregador</button>` : '';
+    return `
     <tr>
       <td>${esc(formatarUc(u))}</td>
       <td>${esc(u.endereco)}</td>
       <td>${esc(u.situacao)}</td>
       <td>${esc(u.login_nome)}</td>
-      <td><select data-uc="${esc(u.uc)}">${opcoes(u.carregador_id)}</select></td>
-    </tr>`).join('');
+      <td class="estacoes-uc" data-uc="${esc(u.uc)}">${selects}${mais}</td>
+    </tr>`;
+  }).join('');
 }
 
-$('#tabela-unidades').addEventListener('change', async (e) => {
-  const uc = e.target.dataset.uc;
-  if (!uc) return;
-  await api('/unidades/' + uc, { method: 'PUT', body: { carregador_id: e.target.value || null } });
+async function salvarEstacoesDaUnidade(uc) {
+  const celula = document.querySelector(`td.estacoes-uc[data-uc="${uc}"]`);
+  const ids = [...celula.querySelectorAll('select')].map((s) => s.value).filter(Boolean);
+  await api(`/unidades/${uc}/estacoes`, { method: 'PUT', body: { estacoes: ids } });
   await carregarTudo();
+}
+
+$('#tabela-unidades').addEventListener('change', (e) => {
+  if (e.target.matches('select.sel-estacao')) salvarEstacoesDaUnidade(e.target.dataset.uc).catch((err) => alert(err.message));
+});
+$('#tabela-unidades').addEventListener('click', (e) => {
+  const uc = e.target.dataset.mais;
+  if (!uc) return;
+  const s = document.createElement('select');
+  s.className = 'sel-estacao';
+  s.dataset.uc = uc;
+  s.innerHTML = '<option value="">— escolher —</option>' + (estado.estacoes || []).map((x) => `<option value="${esc(x.id)}">${esc(x.nome || x.id)}</option>`).join('');
+  e.target.before(s, document.createElement('br'));
 });
 
 // ---------- Contratos ----------
@@ -353,34 +350,16 @@ function baixar(numeros) {
 async function carregarEstacoes() {
   const [estacoes, st] = await Promise.all([api('/estacoes'), api('/tupi/status')]);
   estado.estacoes = estacoes;
-  const tb = $('#tabela-estacoes');
-  const opcoes = (sel) => '<option value="">— escolher —</option>' +
-    estado.carregadores.map((c) => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}</option>`).join('');
-  tb.innerHTML = estacoes.length
-    ? estacoes.map((e) => `
-      <tr>
-        <td>${esc(e.nome || e.id)}<br><span class="ajuda">${esc(e.id)}</span></td>
-        <td>${esc([e.endereco, e.cidade].filter(Boolean).join(', '))}</td>
-        <td class="num">${e.qtd_recargas}</td>
-        <td>${e.ultima_recarga ? new Date(e.ultima_recarga).toLocaleDateString('pt-BR') : '—'}</td>
-        <td><select data-estacao="${esc(e.id)}">${opcoes(e.carregador_id)}</select></td>
-      </tr>`).join('')
-    : '<tr><td colspan="5" class="sem-dados">Nenhuma estação ainda. Clique em "Atualizar recargas da Tupi".</td></tr>';
+  desenharUnidades();
   let txt = st.configurado ? '' : 'Falta a variável TUPI_TOKEN no Railway. ';
+  txt += `${estacoes.length} carregadores e ${st.recargas} recargas guardados.`;
   if (st.ultima) {
-    txt += st.ultima.erro
-      ? `Última tentativa deu erro: ${st.ultima.erro}`
-      : `Última atualização: ${new Date(st.ultima.terminada_em || st.ultima.iniciada_em).toLocaleString('pt-BR')} · ${st.recargas} recargas guardadas`;
+    if (!st.ultima.terminada_em) txt += ' Buscando dados novos agora…';
+    else if (st.ultima.erro) txt += ` Aviso da última busca: ${st.ultima.erro}`;
+    else txt += ` Última busca: ${new Date(st.ultima.terminada_em).toLocaleString('pt-BR')}.`;
   }
   $('#status-tupi').textContent = txt;
 }
-
-$('#tabela-estacoes').addEventListener('change', async (e) => {
-  const id = e.target.dataset.estacao;
-  if (!id) return;
-  await api('/estacoes/' + encodeURIComponent(id), { method: 'PUT', body: { carregador_id: e.target.value || null } });
-  await carregarTudo();
-});
 
 $('#botao-tupi').addEventListener('click', async (e) => {
   const b = e.target;
@@ -395,13 +374,6 @@ $('#botao-tupi').addEventListener('click', async (e) => {
   } finally {
     b.disabled = false;
   }
-});
-
-$('#botao-criar-carregadores').addEventListener('click', async () => {
-  if (!confirm('Criar um carregador com o nome de cada estação da Tupi que ainda não está ligada a nenhum?')) return;
-  const r = await api('/estacoes/criar-carregadores', { method: 'POST', body: {} });
-  alert(`${r.criados} carregador(es) criados e ligados às estações.`);
-  await carregarTudo();
 });
 
 // ---------- Painel ----------
@@ -440,7 +412,7 @@ function desenharPainel() {
 
   const p = painel.pendencias || {};
   const avisos = [];
-  if (p.estacoes_sem_carregador) avisos.push(`${p.estacoes_sem_carregador} estação(ões) da Tupi sem carregador: a receita delas não entra no painel.`);
+  if (p.estacoes_sem_carregador) avisos.push(`${p.estacoes_sem_carregador} carregador(es) da Tupi ainda sem unidade consumidora: a receita deles não entra no painel. Ligue-os na aba Unidades x Carregador.`);
   if (p.unidades_sem_carregador) avisos.push(`${p.unidades_sem_carregador} unidade(s) da Cosern sem carregador: a energia delas não entra no painel.`);
   const semContrato = linhas.filter((l) => l.sem_contrato && l.receita > 0).map((l) => l.nome);
   if (semContrato.length) avisos.push(`Sem regra de comissão/aluguel: ${semContrato.join(', ')}.`);
