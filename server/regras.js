@@ -86,6 +86,7 @@ function calcularAlertas(faturas, config, hoje = hojeNoBrasil()) {
       porUc.set(f.uc, item);
     }
     const resumo = {
+      protocolo: f.protocolo || null,
       numero: f.numero,
       mes_referencia: f.mes_referencia,
       vencimento: f.vencimento,
@@ -100,11 +101,15 @@ function calcularAlertas(faturas, config, hoje = hojeNoBrasil()) {
   for (const item of porUc.values()) {
     if (!item.vencidas.length && !item.a_vencer.length) continue;
     item.qtd_vencidas = item.vencidas.length;
+    // Faturas contestadas em protocolo aberto na Cosern aparecem, mas não contam para o risco de corte
+    const semProtocolo = item.vencidas.filter((f) => !f.protocolo);
+    item.qtd_em_protocolo = item.qtd_vencidas - semProtocolo.length;
     item.maior_atraso = item.vencidas.reduce((m, f) => Math.max(m, f.dias), 0);
+    const maiorAtrasoSemProtocolo = semProtocolo.reduce((m, f) => Math.max(m, f.dias), 0);
     item.valor_vencido = item.vencidas.reduce((s, f) => s + (f.valor || 0), 0);
     if (
-      item.qtd_vencidas > 0 &&
-      (item.qtd_vencidas >= config.corte_qtd_vencidas || item.maior_atraso >= config.corte_dias_atraso)
+      semProtocolo.length > 0 &&
+      (semProtocolo.length >= config.corte_qtd_vencidas || maiorAtrasoSemProtocolo >= config.corte_dias_atraso)
     ) {
       item.nivel = 'risco_corte';
     } else if (item.qtd_vencidas > 0) {

@@ -71,6 +71,18 @@ async function migrate() {
       PRIMARY KEY (uc, carregador_id)
     );
     ALTER TABLE contratos ADD COLUMN IF NOT EXISTS tarifa_energia NUMERIC(10,4) NOT NULL DEFAULT 0;
+    CREATE TABLE IF NOT EXISTS protocolos (
+      id SERIAL PRIMARY KEY,
+      uc TEXT NOT NULL REFERENCES unidades(uc) ON DELETE CASCADE,
+      numero TEXT NOT NULL,
+      faturas TEXT[] NOT NULL DEFAULT '{}',
+      aberto_em DATE,
+      prazo DATE,
+      situacao TEXT NOT NULL DEFAULT 'aberto',
+      observacao TEXT,
+      criado_em TIMESTAMPTZ DEFAULT now(),
+      resolvido_em TIMESTAMPTZ
+    );
     INSERT INTO configuracoes (chave, valor) VALUES
       ('corte_qtd_vencidas', '2'),
       ('corte_dias_atraso', '30'),

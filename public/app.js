@@ -117,7 +117,7 @@ async function baixarNovas(loginId) {
 }
 
 // ---------- Dados ----------
-const estado = { logins: [], carregadores: [], unidades: [], contratos: [], rateios: [], faturas: [], selecionadas: new Set() };
+const estado = { logins: [], carregadores: [], unidades: [], contratos: [], rateios: [], faturas: [], protocolos: [], selecionadas: new Set() };
 
 async function carregarTudo() {
   const [logins, carregadores, unidades, meses, contratos, rateios] = await Promise.all([
@@ -130,7 +130,7 @@ async function carregarTudo() {
   preencherSelect('#filtro-mes', meses.map((m) => [m, mesBR(m)]), 'Todos os meses');
   desenharLogins();
   desenharUnidades();
-  await Promise.all([carregarFaturas(), carregarAlertas(), carregarEstacoes(), carregarPainel()]);
+  await Promise.all([carregarFaturas(), carregarAlertas(), carregarEstacoes(), carregarPainel(), carregarProtocolos()]);
 }
 
 function preencherSelect(sel, opcoes, rotulo) {
@@ -679,11 +679,16 @@ async function carregarAlertas() {
   const riscos = a.itens.filter((i) => i.nivel === 'risco_corte').length;
   const vencidas = a.itens.filter((i) => i.nivel !== 'a_vencer').length;
   const faixa = $('#faixa-alerta');
-  faixa.classList.toggle('escondido', vencidas === 0);
-  faixa.textContent = riscos
+  const protVencidos = (a.protocolos || []).filter((p) => p.dias < 0).length;
+  const protPerto = (a.protocolos || []).length - protVencidos;
+  faixa.classList.toggle('escondido', vencidas === 0 && !(a.protocolos || []).length);
+  faixa.textContent = (riscos
     ? `Atenção: ${riscos} unidade(s) com RISCO DE CORTE. Ao todo, ${vencidas} unidade(s) com fatura vencida.`
-    : `${vencidas} unidade(s) com fatura vencida.`;
+    : vencidas ? `${vencidas} unidade(s) com fatura vencida.` : '')
+    + (protVencidos ? ` ${protVencidos} protocolo(s) da Cosern com prazo VENCIDO.` : '')
+    + (protPerto ? ` ${protPerto} protocolo(s) com prazo chegando.` : '');
 
+  desenharAlertasProtocolos(a.protocolos || []);
   const el = $('#lista-alertas');
   if (!a.itens.length) {
     el.innerHTML = '<p class="sem-dados">Nenhuma fatura vencida ou perto de vencer. 🎉</p>';
@@ -692,7 +697,7 @@ async function carregarAlertas() {
   const titulo = { risco_corte: 'RISCO DE CORTE', vencida: 'Fatura vencida', a_vencer: 'Vence em breve' };
   el.innerHTML = a.itens.map((i) => {
     const linhas = [
-      ...i.vencidas.map((f) => `<li>${esc(mesBR(f.mes_referencia))}: venceu ${esc(dataBR(f.vencimento))} (${f.dias} ${f.dias === 1 ? 'dia' : 'dias'} de atraso), ${esc(real(f.valor))}</li>`),
+      ...i.vencidas.map((f) => `<li>${esc(mesBR(f.mes_referencia))}: venceu ${esc(dataBR(f.vencimento))} (${f.dias} ${f.dias === 1 ? 'dia' : 'dias'} de atraso), ${esc(real(f.valor))}${f.protocolo ? ` <span class="etiqueta-protocolo">em protocolo ${esc(f.protocolo)}</span>` : ''}</li>`),
       ...i.a_vencer.map((f) => `<li>${esc(mesBR(f.mes_referencia))}: vence ${esc(dataBR(f.vencimento))}${f.dias === 0 ? ' (hoje)' : -f.dias === 1 ? ' (amanhã)' : ` (em ${-f.dias} dias)`}, ${esc(real(f.valor))}</li>`),
     ].join('');
     return `
@@ -703,6 +708,139 @@ async function carregarAlertas() {
       </div>`;
   }).join('');
 }
+
+function textoPrazo(dias) {
+  if (dias < 0) return `venceu há ${-dias} ${dias === -1 ? 'dia' : 'dias'}`;
+  if (dias === 0) return 'vence hoje';
+  if (dias === 1) return 'vence amanhã';
+  return `vence em ${dias} dias`;
+}
+
+function desenharAlertasProtocolos(lista) {
+  const el = $('#alertas-protocolos');
+  if (!lista.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `
+    <div class="cartao">
+      <h2>Protocolos da Cosern para cobrar</h2>
+      ${lista.map((p) => `
+        <div class="alerta ${p.dias < 0 ? 'risco_corte' : 'a_vencer'}">
+          <h3>Protocolo ${esc(p.numero)}: prazo ${esc(dataBR(p.prazo))} (${esc(textoPrazo(p.dias))}) · ${esc(p.carregador_nome || 'Sem carregador')} · UC ${esc(formatarUc(p))}</h3>
+          <div class="ajuda">${esc(p.endereco || '')}${p.observacao ? ' · ' + esc(p.observacao) : ''} · Entre em contato com a Cosern e, se ganhar novo prazo, atualize na aba Protocolos Cosern.</div>
+        </div>`).join('')}
+    </div>`;
+}
+
+// ---------- Protocolos ----------
+let protocoloEditando = null;
+
+async function carregarProtocolos() {
+  estado.protocolos = await api('/protocolos');
+  const ucs = estado.unidades.slice().sort((a, b) => String(a.carregador_nome || 'zzz').localeCompare(String(b.carregador_nome || 'zzz')));
+  preencherSelect('#protocolo-uc', ucs.map((u) => [u.uc,
+    `UC ${formatarUc(u)} · ${u.carregador_nome || 'sem carregador'}${/deslig/i.test(u.situacao || '') ? ' · DESLIGADA' : ''}`]), 'Unidade consumidora…');
+  desenharProtocolos();
+}
+
+function desenharProtocolos() {
+  const tb = $('#tabela-protocolos');
+  if (!estado.protocolos.length) {
+    tb.innerHTML = '<tr><td colspan="7" class="sem-dados">Nenhum protocolo cadastrado.</td></tr>';
+    return;
+  }
+  const hoje = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Fortaleza' }));
+  hoje.setHours(0, 0, 0, 0);
+  tb.innerHTML = estado.protocolos.map((p) => {
+    const aberto = p.situacao === 'aberto';
+    const dias = p.prazo ? Math.round((new Date(p.prazo + 'T00:00:00') - hoje) / 86400000) : null;
+    const faturas = (p.faturas_detalhe || []).map((f) => `${mesBR(f.mes_referencia)} ${real(f.valor)}`).join('<br>') || '—';
+    const unidade = `${esc(p.carregador_nome || 'Sem carregador')}<br><span class="ajuda">UC ${esc(formatarUc(p))}</span>`;
+    if (String(p.id) === String(protocoloEditando)) {
+      return `<tr class="editando">
+        <td>${unidade}</td>
+        <td><input class="ed-numero curto" value="${esc(p.numero)}"></td>
+        <td>${faturas}</td>
+        <td>${esc(dataBR(p.aberto_em) || '—')}</td>
+        <td><input type="date" class="ed-prazo" value="${esc(p.prazo || '')}"></td>
+        <td><input class="ed-obs" value="${esc(p.observacao || '')}"></td>
+        <td class="acoes-linha"><button data-salvar-protocolo="${p.id}">Salvar</button> <button class="secundario" data-cancelar-protocolo="1">Cancelar</button></td>
+      </tr>`;
+    }
+    const prazo = !aberto ? `<span class="situacao paga">Resolvido</span>`
+      : dias === null ? '—'
+      : `${esc(dataBR(p.prazo))}<br><span class="situacao ${dias < 0 ? 'vencida' : dias <= 5 ? 'aberta' : 'paga'}">${esc(textoPrazo(dias))}</span>`;
+    return `<tr class="${aberto ? '' : 'apagado'}">
+      <td>${unidade}</td>
+      <td><b>${esc(p.numero)}</b></td>
+      <td>${faturas}</td>
+      <td>${esc(dataBR(p.aberto_em) || '—')}</td>
+      <td>${prazo}</td>
+      <td>${esc(p.observacao || '')}</td>
+      <td class="acoes-linha">
+        ${aberto ? `<button class="secundario" data-editar-protocolo="${p.id}">Alterar prazo</button>
+        <button class="secundario" data-resolver-protocolo="${p.id}">Resolvido</button>`
+        : `<button class="secundario" data-reabrir-protocolo="${p.id}">Reabrir</button>`}
+        <button class="perigo" data-apagar-protocolo="${p.id}">Remover</button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+$('#protocolo-uc').addEventListener('change', async (e) => {
+  const el = $('#protocolo-faturas');
+  if (!e.target.value) { el.innerHTML = 'Escolha a unidade para ver as faturas em aberto dela.'; return; }
+  const faturas = (await api('/faturas?uc=' + encodeURIComponent(e.target.value)))
+    .filter((f) => !/pag|m[ií]nima|quitad/i.test(f.status || ''))
+    .sort((a, b) => String(a.mes_referencia).localeCompare(String(b.mes_referencia)));
+  el.innerHTML = faturas.length
+    ? '<b>Faturas contestadas neste protocolo:</b> ' + faturas.map((f) => `
+        <label class="inline escolha-fatura"><input type="checkbox" value="${esc(f.numero)}" checked>
+          ${esc(mesBR(f.mes_referencia))} · venc. ${esc(dataBR(f.vencimento))} · ${esc(real(f.valor))}</label>`).join('')
+    : 'Esta unidade não tem faturas em aberto.';
+});
+
+$('#form-protocolo').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('/protocolos', {
+      method: 'POST',
+      body: {
+        uc: $('#protocolo-uc').value,
+        numero: $('#protocolo-numero').value,
+        aberto_em: $('#protocolo-aberto').value,
+        prazo: $('#protocolo-prazo').value,
+        observacao: $('#protocolo-obs').value,
+        faturas: [...document.querySelectorAll('#protocolo-faturas input:checked')].map((i) => i.value),
+      },
+    });
+    e.target.reset();
+    $('#protocolo-faturas').innerHTML = 'Escolha a unidade para ver as faturas em aberto dela.';
+    await Promise.all([carregarProtocolos(), carregarAlertas()]);
+  } catch (err) { alert(err.message); }
+});
+
+$('#tabela-protocolos').addEventListener('click', async (e) => {
+  const d = e.target.dataset;
+  try {
+    if (d.editarProtocolo) { protocoloEditando = d.editarProtocolo; desenharProtocolos(); return; }
+    if (d.cancelarProtocolo) { protocoloEditando = null; desenharProtocolos(); return; }
+    if (d.salvarProtocolo) {
+      const tr = e.target.closest('tr');
+      await api('/protocolos/' + d.salvarProtocolo, {
+        method: 'PUT',
+        body: { numero: tr.querySelector('.ed-numero').value, prazo: tr.querySelector('.ed-prazo').value, observacao: tr.querySelector('.ed-obs').value },
+      });
+      protocoloEditando = null;
+    } else if (d.resolverProtocolo) {
+      await api('/protocolos/' + d.resolverProtocolo, { method: 'PUT', body: { situacao: 'resolvido' } });
+    } else if (d.reabrirProtocolo) {
+      await api('/protocolos/' + d.reabrirProtocolo, { method: 'PUT', body: { situacao: 'aberto' } });
+    } else if (d.apagarProtocolo) {
+      if (!confirm('Remover este protocolo?')) return;
+      await api('/protocolos/' + d.apagarProtocolo, { method: 'DELETE' });
+    } else return;
+    await Promise.all([carregarProtocolos(), carregarAlertas()]);
+  } catch (err) { alert(err.message); }
+});
 
 $('#form-config').addEventListener('submit', async (e) => {
   e.preventDefault();

@@ -83,3 +83,7 @@ tr.editando td { white-space: nowrap; }
 tr.editando input.curto { width: 70px; }
 tr.editando input.ed-obs { width: 120px; }
 .aviso-texto { color: #b45309; font-size: 13px; }
+.etiqueta-protocolo { background: #e0ecff; color: #1d4ed8; border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 600; }
+.escolha-fatura { margin: 4px 12px 4px 0; }
+#protocolo-faturas { margin: 10px 0; }
+tr.apagado td { opacity: .55; }

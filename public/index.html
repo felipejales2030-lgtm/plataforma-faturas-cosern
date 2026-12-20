@@ -29,6 +29,7 @@
     <nav>
       <button data-aba="painel" class="ativa">Painel de lucro</button>
       <button data-aba="alertas">Alertas</button>
+      <button data-aba="protocolos">Protocolos Cosern</button>
       <button data-aba="faturas">Faturas</button>
       <button data-aba="unidades">Unidades x Carregador</button>
       <button data-aba="usinas">Geradoras solares</button>
@@ -78,6 +79,7 @@
 
       <!-- ALERTAS -->
       <section id="aba-alertas" class="aba escondido">
+        <div id="alertas-protocolos"></div>
         <div class="cartao">
           <h2>Faturas vencidas e a vencer</h2>
           <p class="ajuda">Os alertas usam os dados da última atualização de cada login. Atualize na aba <b>Logins Cosern</b>.</p>
@@ -177,6 +179,36 @@
           <table>
             <thead><tr><th>Carregador</th><th>Vale a partir de</th><th>% das recargas</th><th>Aluguel fixo</th><th>Energia paga ao local</th><th>Observação</th><th></th></tr></thead>
             <tbody id="tabela-contratos"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- PROTOCOLOS -->
+      <section id="aba-protocolos" class="aba escondido">
+        <div class="cartao">
+          <h2>Novo protocolo aberto na Cosern</h2>
+          <p class="ajuda">Para faturas contestadas que estão em análise na Cosern. Informe o número do protocolo e o <b>prazo</b> que a Cosern deu para responder.
+            A plataforma avisa na aba <b>Alertas</b> quando o prazo estiver chegando ou vencer, para você cobrar a Cosern de novo.
+            Enquanto o protocolo estiver aberto, as faturas dele aparecem como "em protocolo" e <b>não contam para o risco de corte</b>.</p>
+          <form id="form-protocolo">
+            <div class="linha">
+              <select id="protocolo-uc" required><option value="">Unidade consumidora…</option></select>
+              <input id="protocolo-numero" placeholder="Nº do protocolo" required>
+              <label class="inline">Aberto em <input type="date" id="protocolo-aberto"></label>
+              <label class="inline">Prazo <input type="date" id="protocolo-prazo" required></label>
+            </div>
+            <div id="protocolo-faturas" class="ajuda">Escolha a unidade para ver as faturas em aberto dela.</div>
+            <div class="linha">
+              <input id="protocolo-obs" placeholder="Observação (opcional): o que foi pedido, com quem falou…">
+              <button type="submit">Salvar protocolo</button>
+            </div>
+          </form>
+        </div>
+        <div class="cartao">
+          <h2>Protocolos</h2>
+          <table>
+            <thead><tr><th>Unidade</th><th>Protocolo</th><th>Faturas contestadas</th><th>Aberto em</th><th>Prazo</th><th>Observação</th><th></th></tr></thead>
+            <tbody id="tabela-protocolos"></tbody>
           </table>
         </div>
       </section>

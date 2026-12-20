@@ -224,6 +224,10 @@ app.get('/api/faturas', rota(async (req, res) => {
     valores.push(req.query.mes);
     filtros.push(`f.mes_referencia = $${valores.length}`);
   }
+  if (req.query.uc) {
+    valores.push(req.query.uc);
+    filtros.push(`f.uc = $${valores.length}`);
+  }
   if (req.query.carregador_id) {
     valores.push(req.query.carregador_id);
     filtros.push(`u.carregador_id = $${valores.length}`);
@@ -328,7 +332,80 @@ app.get('/api/alertas', rota(async (req, res) => {
     JOIN unidades u ON u.uc = f.uc
     LEFT JOIN logins l ON l.id = u.login_id
     LEFT JOIN carregadores c ON c.id = u.carregador_id`);
-  res.json(calcularAlertas(rows, config));
+  // Protocolos abertos: marca as faturas contestadas e avisa sobre prazos
+  const { rows: protos } = await pool.query(`
+    SELECT p.*, to_char(p.prazo, 'YYYY-MM-DD') AS prazo, to_char(p.aberto_em, 'YYYY-MM-DD') AS aberto_em,
+           u.endereco, u.codigo_aneel, c.nome AS carregador_nome
+    FROM protocolos p JOIN unidades u ON u.uc = p.uc LEFT JOIN carregadores c ON c.id = u.carregador_id
+    WHERE p.situacao = 'aberto'`);
+  const protocoloDaFatura = new Map();
+  for (const p of protos) for (const n of p.faturas || []) protocoloDaFatura.set(n, p.numero);
+  for (const r of rows) r.protocolo = protocoloDaFatura.get(r.numero) || null;
+  const resultado = calcularAlertas(rows, config);
+  const hojeMs = Date.parse(resultado.hoje + 'T00:00:00Z');
+  resultado.protocolos = protos
+    .filter((p) => p.prazo)
+    .map((p) => ({ ...p, dias: Math.round((Date.parse(p.prazo + 'T00:00:00Z') - hojeMs) / 86400000) }))
+    .filter((p) => p.dias <= config.aviso_dias_antes)
+    .sort((a, b) => a.dias - b.dias);
+  res.json(resultado);
+}));
+
+// ---------- Protocolos abertos na Cosern ----------
+const dataOuNulo = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : null);
+
+app.get('/api/protocolos', rota(async (req, res) => {
+  const { rows } = await pool.query(`
+    SELECT p.*, to_char(p.prazo, 'YYYY-MM-DD') AS prazo, to_char(p.aberto_em, 'YYYY-MM-DD') AS aberto_em,
+           u.endereco, u.codigo_aneel, u.situacao AS situacao_unidade, c.nome AS carregador_nome,
+           COALESCE((SELECT json_agg(json_build_object('numero', f.numero, 'mes_referencia', f.mes_referencia,
+                       'vencimento', to_char(f.vencimento, 'YYYY-MM-DD'), 'valor', f.valor, 'status', f.status) ORDER BY f.mes_referencia)
+                     FROM faturas f WHERE f.numero = ANY(p.faturas)), '[]') AS faturas_detalhe
+    FROM protocolos p JOIN unidades u ON u.uc = p.uc LEFT JOIN carregadores c ON c.id = u.carregador_id
+    ORDER BY (p.situacao = 'aberto') DESC, p.prazo NULLS LAST, p.id DESC`);
+  res.json(rows);
+}));
+
+function lerProtocolo(b) {
+  return {
+    uc: String(b.uc || '').trim(),
+    numero: String(b.numero || '').trim(),
+    faturas: Array.isArray(b.faturas) ? b.faturas.map(String) : [],
+    aberto_em: dataOuNulo(b.aberto_em),
+    prazo: dataOuNulo(b.prazo),
+    observacao: String(b.observacao || '').trim() || null,
+  };
+}
+
+app.post('/api/protocolos', rota(async (req, res) => {
+  const p = lerProtocolo(req.body);
+  if (!p.uc || !p.numero) return res.status(400).json({ erro: 'Escolha a unidade e informe o número do protocolo.' });
+  if (!p.prazo) return res.status(400).json({ erro: 'Informe o prazo do protocolo.' });
+  const { rows } = await pool.query(
+    `INSERT INTO protocolos (uc, numero, faturas, aberto_em, prazo, observacao) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+    [p.uc, p.numero, p.faturas, p.aberto_em, p.prazo, p.observacao]);
+  res.json(rows[0]);
+}));
+
+app.put('/api/protocolos/:id', rota(async (req, res) => {
+  const b = req.body || {};
+  if (b.situacao) {
+    const situacao = b.situacao === 'resolvido' ? 'resolvido' : 'aberto';
+    await pool.query(`UPDATE protocolos SET situacao = $2, resolvido_em = CASE WHEN $2 = 'resolvido' THEN now() ELSE NULL END WHERE id = $1`,
+      [req.params.id, situacao]);
+    return res.json({ ok: true });
+  }
+  const numero = String(b.numero || '').trim();
+  const prazo = dataOuNulo(b.prazo);
+  if (!numero || !prazo) return res.status(400).json({ erro: 'Informe o número e o prazo do protocolo.' });
+  await pool.query('UPDATE protocolos SET numero = $2, prazo = $3, observacao = $4 WHERE id = $1',
+    [req.params.id, numero, prazo, String(b.observacao || '').trim() || null]);
+  res.json({ ok: true });
+}));
+
+app.delete('/api/protocolos/:id', rota(async (req, res) => {
+  await pool.query('DELETE FROM protocolos WHERE id = $1', [req.params.id]);
+  res.json({ ok: true });
 }));
 
 // ---------- Tupi: estações e recargas ----------
