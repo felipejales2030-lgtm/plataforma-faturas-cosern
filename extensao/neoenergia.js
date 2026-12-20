@@ -26,8 +26,11 @@ function status(texto) {
 
 // ---------- Sessão do site ----------
 function tokenAtual() {
-  const t = localStorage.getItem('token');
-  if (!t || !t.startsWith('ey')) return null;
+  let t = localStorage.getItem('token');
+  if (t && t.startsWith('"')) {
+    try { t = JSON.parse(t); } catch (e) { /* ignora */ }
+  }
+  if (!t || typeof t !== 'string' || !t.startsWith('ey')) return null;
   try {
     const dados = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
     if (dados.exp && dados.exp * 1000 < Date.now()) return null;
