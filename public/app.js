@@ -178,7 +178,7 @@ $('#tabela-logins').addEventListener('click', async (e) => {
   const entrar = e.target.dataset.entrar;
   const apagar = e.target.dataset.apagarLogin;
   if (entrar) {
-    if (!extensaoOk) return alert('Instale a extensão "Faturas Cosern" no Chrome primeiro (veja o arquivo LEIA-ME).');
+    if (!extensaoOk) return alert('Instale a extensão "Faturas Cosern" no Microsoft Edge primeiro (veja o manual).');
     const l = estado.logins.find((x) => String(x.id) === entrar);
     enviarExtensao({ tipo: 'ENTRAR', login: { id: l.id, documento: l.documento, nome: l.nome } });
     log(`Abrindo o site da Cosern para "${l.nome}". Digite a senha lá.`);
@@ -550,7 +550,7 @@ $('#tabela-faturas').addEventListener('click', (e) => {
 $('#botao-baixar').addEventListener('click', () => baixar([...estado.selecionadas]));
 
 function baixar(numeros) {
-  if (!extensaoOk) return alert('Instale a extensão "Faturas Cosern" no Chrome primeiro.');
+  if (!extensaoOk) return alert('Instale a extensão "Faturas Cosern" no Microsoft Edge primeiro (veja o manual).');
   const porLogin = new Map();
   for (const n of numeros) {
     const f = estado.faturas.find((x) => x.numero === n);
