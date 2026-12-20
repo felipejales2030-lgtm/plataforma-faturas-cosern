@@ -1,0 +1,229 @@
+// Roda no site da Neoenergia (Agência Virtual).
+// 1) preenche o CPF/CNPJ  2) espera você entrar  3) puxa unidades e faturas  4) baixa PDFs quando pedido.
+const API = 'https://apineprd.neoenergia.com';
+const DISTRIBUIDORA = 'COSERN';
+const soDigitos = (s) => String(s || '').replace(/\D/g, '');
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+const enviar = (msg) => chrome.runtime.sendMessage({ de: 'neoenergia', ...msg });
+
+let tarefa = null;
+
+// ---------- Aviso na tela ----------
+function aviso(texto, cor = '#00873e') {
+  let el = document.getElementById('faturas-cosern-aviso');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'faturas-cosern-aviso';
+    el.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;padding:12px 16px;color:#fff;font:600 15px system-ui,sans-serif;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.25)';
+    document.documentElement.appendChild(el);
+  }
+  el.style.background = cor;
+  el.textContent = 'Faturas Cosern: ' + texto;
+}
+function status(texto) {
+  enviar({ tipo: 'STATUS', texto });
+}
+
+// ---------- Sessão do site ----------
+function tokenAtual() {
+  const t = localStorage.getItem('token');
+  if (!t || !t.startsWith('ey')) return null;
+  try {
+    const dados = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    if (dados.exp && dados.exp * 1000 < Date.now()) return null;
+    return { token: t, documento: soDigitos(dados.sub) };
+  } catch (e) {
+    return null;
+  }
+}
+
+function protocolo() {
+  const p = sessionStorage.getItem('protocolo');
+  if (!p) return '123';
+  try {
+    const j = JSON.parse(p);
+    return String(j.protocoloSalesforceStr || j.protocolo || j) || '123';
+  } catch (e) {
+    return p;
+  }
+}
+
+async function chamar(caminho, parametros, token) {
+  const url = `${API}${caminho}?${new URLSearchParams(parametros)}`;
+  const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' } });
+  if (!r.ok) throw new Error(`o site respondeu ${r.status}`);
+  return r;
+}
+
+// ---------- Preencher CPF ----------
+function campoDocumento() {
+  const campos = [...document.querySelectorAll('input')].filter((i) => i.offsetParent !== null && i.type !== 'password' && i.type !== 'hidden');
+  return campos.find((i) => /cpf|cnpj|documento|usu[aá]rio|login/i.test([i.placeholder, i.name, i.id, i.getAttribute('formcontrolname'), i.getAttribute('aria-label')].join(' '))) || null;
+}
+
+function digitar(campo, valor) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  campo.focus();
+  setter.call(campo, valor);
+  campo.dispatchEvent(new Event('input', { bubbles: true }));
+  campo.dispatchEvent(new Event('change', { bubbles: true }));
+  campo.dispatchEvent(new Event('blur', { bubbles: true }));
+}
+
+async function preencherDocumento() {
+  for (let i = 0; i < 120 && tarefa.fase === 'aguardando'; i++) {
+    const campo = campoDocumento();
+    if (campo && soDigitos(campo.value) !== tarefa.login.documento) {
+      digitar(campo, tarefa.login.documento);
+      const senha = document.querySelector('input[type=password]');
+      if (senha) senha.focus();
+      aviso(`CPF/CNPJ de "${tarefa.login.nome}" preenchido. Digite a senha e clique em Entrar.`);
+    }
+    if (tokenAtual()) return;
+    await esperar(1000);
+  }
+}
+
+// ---------- Puxar unidades e faturas ----------
+async function sincronizar(sessao) {
+  const { token, documento } = sessao;
+  aviso('Login feito! Puxando unidades e faturas… não feche esta aba.');
+  status('Login feito. Buscando as unidades consumidoras…');
+
+  const r = await chamar(`/imoveis/1.1.0/clientes/${documento}/ucs`, {
+    documento, canalSolicitante: 'AGR', distribuidora: DISTRIBUIDORA, usuario: 'WSO2_CONEXAO',
+    indMaisUcs: 'X', protocolo: protocolo(), opcaoSSOS: 'S', tipoPerfil: '1',
+  }, token);
+  const unidades = ((await r.json()).ucs || []);
+  status(`${unidades.length} unidades encontradas. Buscando as faturas de cada uma…`);
+
+  const faturas = {};
+  let n = 0;
+  for (const u of unidades) {
+    n++;
+    aviso(`Puxando faturas: unidade ${n} de ${unidades.length}…`);
+    try {
+      const rf = await chamar('/multilogin/2.0.0/servicos/faturas/ucs/faturas', {
+        codigo: u.uc, documento, canalSolicitante: 'AGR', usuario: 'WSO2_CONEXAO', protocolo: protocolo(),
+        tipificacao: '', byPassActiv: 'X', documentoSolicitante: documento, documentoCliente: documento,
+        distribuidora: DISTRIBUIDORA, tipoPerfil: '1',
+      }, token);
+      faturas[soDigitos(u.uc)] = (await rf.json()).faturas || [];
+    } catch (e) {
+      status(`Não consegui as faturas da unidade ${u.uc}: ${e.message}`);
+      faturas[soDigitos(u.uc)] = [];
+    }
+    await esperar(400);
+  }
+
+  enviar({ tipo: 'DADOS', unidades, faturas });
+  await enviar({ tipo: 'FASE', fase: 'pronto' });
+  tarefa.fase = 'pronto';
+  aviso('Pronto! Os dados foram para a plataforma. Deixe esta aba aberta se quiser baixar PDFs.');
+}
+
+// ---------- PDF ----------
+async function modeloPdf() {
+  const { modeloPdf } = await chrome.storage.local.get('modeloPdf');
+  return modeloPdf || null;
+}
+
+window.addEventListener('message', (ev) => {
+  if (ev.source === window && ev.data && ev.data.origem === 'cosern-espiao' && ev.data.tipo === 'MODELO_PDF') {
+    chrome.storage.local.set({ modeloPdf: ev.data.parametros });
+  }
+});
+
+function acharBase64(obj, profundidade = 0) {
+  if (typeof obj === 'string') return obj.startsWith('JVBER') ? obj : null;
+  if (!obj || typeof obj !== 'object' || profundidade > 4) return null;
+  for (const v of Object.values(obj)) {
+    const achou = acharBase64(v, profundidade + 1);
+    if (achou) return achou;
+  }
+  return null;
+}
+
+async function baixarPdf(item) {
+  const sessao = tokenAtual();
+  if (!sessao) return { ok: false, erro: 'o login na Cosern expirou. Aperte "Entrar e atualizar" de novo.' };
+  const { token, documento } = sessao;
+  const modelo = (await modeloPdf()) || {
+    tipificacao: '1031602', usuario: 'WSO2_CONEXAO', canalSolicitante: 'AGR', motivo: '10',
+    distribuidora: DISTRIBUIDORA, regiao: 'NE', tipoPerfil: '1', byPassActiv: 'X',
+  };
+  const parametros = {
+    ...modelo, codigo: item.uc, protocolo: protocolo(), documento, documentoSolicitante: documento,
+  };
+  try {
+    const r = await chamar(`/multilogin/2.0.0/servicos/faturas/${encodeURIComponent(item.numero)}/pdf`, parametros, token);
+    const tipo = r.headers.get('content-type') || '';
+    let base64;
+    if (tipo.includes('pdf')) {
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      base64 = btoa(bin);
+    } else {
+      base64 = acharBase64(await r.json());
+    }
+    if (!base64) throw new Error('o site não devolveu o PDF');
+    return { ok: true, base64 };
+  } catch (e) {
+    const dica = (await modeloPdf()) ? '' : ' Dica: abra uma fatura no site da Cosern e clique em Download uma vez, para a extensão aprender o jeito certo.';
+    return { ok: false, erro: e.message + '.' + dica };
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, responder) => {
+  if (msg && msg.tipo === 'PDF') {
+    baixarPdf(msg.item).then(responder);
+    return true;
+  }
+  return false;
+});
+
+// ---------- Início ----------
+(async () => {
+  tarefa = await enviar({ tipo: 'QUAL_TAREFA' });
+  if (!tarefa) return;
+
+  if (tarefa.fase === 'limpar') {
+    // Sai de qualquer login anterior para entrar no CPF certo
+    localStorage.removeItem('token');
+    localStorage.removeItem('tokenNeSe');
+    sessionStorage.clear();
+    await enviar({ tipo: 'FASE', fase: 'aguardando' });
+    location.href = 'https://agenciavirtual.neoenergia.com/#/login';
+    location.reload();
+    return;
+  }
+
+  if (tarefa.fase === 'aguardando') {
+    aviso(`Clique em LOGIN, escolha Rio Grande do Norte se pedir, e entre com o CPF/CNPJ de "${tarefa.login.nome}".`);
+    status('Site da Cosern aberto. Esperando você digitar a senha…');
+    preencherDocumento();
+    while (true) {
+      const sessao = tokenAtual();
+      if (sessao) {
+        if (sessao.documento !== tarefa.login.documento) {
+          aviso('Você entrou com outro CPF/CNPJ. Saia e entre com o login certo.', '#b3261e');
+          await esperar(3000);
+          continue;
+        }
+        try {
+          await sincronizar(sessao);
+        } catch (e) {
+          aviso('Erro ao puxar as faturas: ' + e.message, '#b3261e');
+          status('Erro ao puxar as faturas: ' + e.message);
+        }
+        return;
+      }
+      await esperar(1500);
+    }
+  }
+
+  if (tarefa.fase === 'pronto') {
+    aviso('Pronto! Deixe esta aba aberta se quiser baixar PDFs pela plataforma.');
+  }
+})();

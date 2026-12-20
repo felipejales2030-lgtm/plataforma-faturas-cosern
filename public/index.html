@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Faturas Cosern x Carregadores</title>
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <section id="tela-entrar" class="escondido">
+    <form id="form-entrar" class="cartao entrar">
+      <h1>Faturas Cosern</h1>
+      <p>Digite a senha da plataforma.</p>
+      <input type="password" id="senha" placeholder="Senha" autocomplete="current-password" required>
+      <button type="submit">Entrar</button>
+      <p id="erro-entrar" class="erro"></p>
+    </form>
+  </section>
+
+  <section id="tela-app" class="escondido">
+    <header>
+      <h1>Faturas Cosern x Carregadores</h1>
+      <span id="status-extensao" class="etiqueta">Verificando extensão…</span>
+      <button id="botao-sair" class="discreto">Sair</button>
+    </header>
+
+    <div id="faixa-alerta" class="faixa escondido"></div>
+
+    <nav>
+      <button data-aba="alertas" class="ativa">Alertas</button>
+      <button data-aba="faturas">Faturas</button>
+      <button data-aba="unidades">Unidades x Carregador</button>
+      <button data-aba="logins">Logins Cosern</button>
+    </nav>
+
+    <main>
+      <!-- ALERTAS -->
+      <section id="aba-alertas" class="aba">
+        <div class="cartao">
+          <h2>Faturas vencidas e a vencer</h2>
+          <p class="ajuda">Os alertas usam os dados da última atualização de cada login. Atualize na aba <b>Logins Cosern</b>.</p>
+          <div id="lista-alertas"></div>
+        </div>
+        <form id="form-config" class="cartao">
+          <h2>Regras do alerta</h2>
+          <label>Risco de corte a partir de <input type="number" min="1" name="corte_qtd_vencidas"> faturas vencidas</label>
+          <label>ou a partir de <input type="number" min="1" name="corte_dias_atraso"> dias de atraso</label>
+          <label>Avisar <input type="number" min="0" name="aviso_dias_antes"> dias antes do vencimento</label>
+          <button type="submit">Salvar regras</button>
+        </form>
+      </section>
+
+      <!-- FATURAS -->
+      <section id="aba-faturas" class="aba escondido">
+        <div class="cartao">
+          <h2>Faturas</h2>
+          <div class="filtros">
+            <select id="filtro-login"><option value="">Todos os logins</option></select>
+            <select id="filtro-mes"><option value="">Todos os meses</option></select>
+            <select id="filtro-carregador"><option value="">Todos os carregadores</option></select>
+            <select id="filtro-status">
+              <option value="">Todas as situações</option>
+              <option value="aberta">Em aberto</option>
+              <option value="paga">Pagas</option>
+            </select>
+          </div>
+          <div class="acoes">
+            <button id="botao-baixar" disabled>Baixar PDFs selecionados</button>
+            <span id="info-selecao" class="ajuda"></span>
+          </div>
+          <p class="ajuda">Para baixar, o login da fatura precisa estar aberto no site da Cosern (aperte "Entrar e atualizar" na aba Logins). Os PDFs vão para a pasta Downloads, em <b>Cosern/&lt;carregador&gt;</b>.</p>
+          <table>
+            <thead>
+              <tr>
+                <th><input type="checkbox" id="marcar-todas"></th>
+                <th>Referência</th><th>Carregador</th><th>Unidade</th><th>Vencimento</th><th>Valor</th><th>Situação</th><th>Login</th><th></th>
+              </tr>
+            </thead>
+            <tbody id="tabela-faturas"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- UNIDADES -->
+      <section id="aba-unidades" class="aba escondido">
+        <div class="cartao">
+          <h2>Carregadores</h2>
+          <form id="form-carregador" class="linha">
+            <input id="nome-carregador" placeholder="Nome do carregador (ex.: Posto Ponta Negra)" required>
+            <button type="submit">Adicionar carregador</button>
+          </form>
+          <div id="lista-carregadores" class="chips"></div>
+        </div>
+        <div class="cartao">
+          <h2>A qual carregador pertence cada unidade</h2>
+          <p class="ajuda">Escolha o carregador de cada unidade consumidora. Fica gravado para as próximas vezes.</p>
+          <table>
+            <thead><tr><th>Unidade</th><th>Endereço</th><th>Situação</th><th>Login</th><th>Carregador</th></tr></thead>
+            <tbody id="tabela-unidades"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- LOGINS -->
+      <section id="aba-logins" class="aba escondido">
+        <div class="cartao">
+          <h2>Logins da Cosern</h2>
+          <p class="ajuda">Aperte <b>Entrar e atualizar</b>: o site da Cosern abre com o CPF/CNPJ preenchido. Você digita só a senha, e a plataforma puxa as unidades e faturas sozinha.</p>
+          <form id="form-login" class="linha">
+            <input id="login-nome" placeholder="Apelido (ex.: CPF Felipe)" required>
+            <input id="login-documento" placeholder="CPF ou CNPJ" required>
+            <button type="submit">Adicionar login</button>
+          </form>
+          <table>
+            <thead><tr><th>Apelido</th><th>CPF/CNPJ</th><th>Unidades</th><th>Última atualização</th><th></th></tr></thead>
+            <tbody id="tabela-logins"></tbody>
+          </table>
+          <div id="log-extensao" class="log"></div>
+        </div>
+      </section>
+    </main>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>

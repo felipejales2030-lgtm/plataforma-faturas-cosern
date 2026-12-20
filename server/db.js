@@ -1,0 +1,60 @@
+const { Pool } = require('pg');
+
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  console.error('Falta a variável DATABASE_URL (banco Postgres).');
+  process.exit(1);
+}
+
+const pool = new Pool({
+  connectionString,
+  ssl: /sslmode=require|railway\.app|rlwy\.net/.test(connectionString) && !/localhost|\.internal/.test(connectionString)
+    ? { rejectUnauthorized: false }
+    : false,
+});
+
+async function migrate() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS logins (
+      id SERIAL PRIMARY KEY,
+      nome TEXT NOT NULL,
+      documento TEXT NOT NULL UNIQUE,
+      ultima_sincronizacao TIMESTAMPTZ
+    );
+    CREATE TABLE IF NOT EXISTS carregadores (
+      id SERIAL PRIMARY KEY,
+      nome TEXT NOT NULL UNIQUE
+    );
+    CREATE TABLE IF NOT EXISTS unidades (
+      uc TEXT PRIMARY KEY,
+      login_id INTEGER REFERENCES logins(id) ON DELETE SET NULL,
+      codigo_aneel TEXT,
+      endereco TEXT,
+      situacao TEXT,
+      carregador_id INTEGER REFERENCES carregadores(id) ON DELETE SET NULL,
+      atualizado_em TIMESTAMPTZ DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS faturas (
+      numero TEXT PRIMARY KEY,
+      uc TEXT NOT NULL REFERENCES unidades(uc) ON DELETE CASCADE,
+      mes_referencia TEXT,
+      vencimento DATE,
+      valor NUMERIC(12,2),
+      status TEXT,
+      data_pagamento DATE,
+      atualizado_em TIMESTAMPTZ DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS faturas_uc_idx ON faturas(uc);
+    CREATE TABLE IF NOT EXISTS configuracoes (
+      chave TEXT PRIMARY KEY,
+      valor TEXT NOT NULL
+    );
+    INSERT INTO configuracoes (chave, valor) VALUES
+      ('corte_qtd_vencidas', '2'),
+      ('corte_dias_atraso', '30'),
+      ('aviso_dias_antes', '5')
+    ON CONFLICT (chave) DO NOTHING;
+  `);
+}
+
+module.exports = { pool, migrate };

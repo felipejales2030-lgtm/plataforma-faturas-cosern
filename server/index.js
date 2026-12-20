@@ -1,0 +1,248 @@
+const path = require('path');
+const crypto = require('crypto');
+const express = require('express');
+const cookieParser = require('cookie-parser');
+const { pool, migrate } = require('./db');
+const { calcularAlertas, normalizarFatura, normalizarUnidade } = require('./regras');
+
+const PORT = process.env.PORT || 3000;
+const SENHA = process.env.APP_PASSWORD;
+const SEGREDO = process.env.SESSION_SECRET || crypto.createHash('sha256').update('cosern:' + (SENHA || '')).digest('hex');
+
+if (!SENHA) {
+  console.error('Falta a variável APP_PASSWORD (senha para entrar na plataforma).');
+  process.exit(1);
+}
+
+const app = express();
+app.use(express.json({ limit: '5mb' }));
+app.use(cookieParser(SEGREDO));
+
+// ---------- Acesso ----------
+function senhaConfere(tentativa) {
+  const a = crypto.createHash('sha256').update(String(tentativa || '')).digest();
+  const b = crypto.createHash('sha256').update(SENHA).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+app.post('/api/entrar', (req, res) => {
+  if (!senhaConfere(req.body && req.body.senha)) {
+    return res.status(401).json({ erro: 'Senha incorreta' });
+  }
+  res.cookie('sessao', 'ok', {
+    signed: true,
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: 1000 * 60 * 60 * 24 * 30,
+  });
+  res.json({ ok: true });
+});
+
+app.post('/api/sair', (req, res) => {
+  res.clearCookie('sessao');
+  res.json({ ok: true });
+});
+
+app.use('/api', (req, res, next) => {
+  if (req.signedCookies.sessao === 'ok') return next();
+  res.status(401).json({ erro: 'Entre com a senha da plataforma' });
+});
+
+const rota = (fn) => (req, res) =>
+  fn(req, res).catch((e) => {
+    console.error(e);
+    res.status(500).json({ erro: e.message });
+  });
+
+const soDigitos = (s) => String(s || '').replace(/\D/g, '');
+
+// ---------- Logins ----------
+app.get('/api/logins', rota(async (req, res) => {
+  const { rows } = await pool.query(`
+    SELECT l.*, (SELECT count(*) FROM unidades u WHERE u.login_id = l.id)::int AS qtd_unidades
+    FROM logins l ORDER BY l.nome`);
+  res.json(rows);
+}));
+
+app.post('/api/logins', rota(async (req, res) => {
+  const nome = String(req.body.nome || '').trim();
+  const documento = soDigitos(req.body.documento);
+  if (!nome || (documento.length !== 11 && documento.length !== 14)) {
+    return res.status(400).json({ erro: 'Informe um nome e um CPF (11 números) ou CNPJ (14 números).' });
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO logins (nome, documento) VALUES ($1, $2)
+     ON CONFLICT (documento) DO UPDATE SET nome = EXCLUDED.nome RETURNING *`,
+    [nome, documento]
+  );
+  res.json(rows[0]);
+}));
+
+app.delete('/api/logins/:id', rota(async (req, res) => {
+  await pool.query('DELETE FROM logins WHERE id = $1', [req.params.id]);
+  res.json({ ok: true });
+}));
+
+// ---------- Carregadores ----------
+app.get('/api/carregadores', rota(async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM carregadores ORDER BY nome');
+  res.json(rows);
+}));
+
+app.post('/api/carregadores', rota(async (req, res) => {
+  const nome = String(req.body.nome || '').trim();
+  if (!nome) return res.status(400).json({ erro: 'Informe o nome do carregador.' });
+  const { rows } = await pool.query(
+    `INSERT INTO carregadores (nome) VALUES ($1)
+     ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome RETURNING *`,
+    [nome]
+  );
+  res.json(rows[0]);
+}));
+
+app.delete('/api/carregadores/:id', rota(async (req, res) => {
+  await pool.query('DELETE FROM carregadores WHERE id = $1', [req.params.id]);
+  res.json({ ok: true });
+}));
+
+// ---------- Unidades ----------
+app.get('/api/unidades', rota(async (req, res) => {
+  const { rows } = await pool.query(`
+    SELECT u.*, l.nome AS login_nome, c.nome AS carregador_nome
+    FROM unidades u
+    LEFT JOIN logins l ON l.id = u.login_id
+    LEFT JOIN carregadores c ON c.id = u.carregador_id
+    ORDER BY c.nome NULLS FIRST, u.endereco`);
+  res.json(rows);
+}));
+
+app.put('/api/unidades/:uc', rota(async (req, res) => {
+  const carregadorId = req.body.carregador_id ? Number(req.body.carregador_id) : null;
+  await pool.query('UPDATE unidades SET carregador_id = $1 WHERE uc = $2', [carregadorId, req.params.uc]);
+  res.json({ ok: true });
+}));
+
+// ---------- Faturas ----------
+app.get('/api/faturas', rota(async (req, res) => {
+  const filtros = [];
+  const valores = [];
+  if (req.query.login_id) {
+    valores.push(req.query.login_id);
+    filtros.push(`u.login_id = $${valores.length}`);
+  }
+  if (req.query.mes) {
+    valores.push(req.query.mes);
+    filtros.push(`f.mes_referencia = $${valores.length}`);
+  }
+  if (req.query.carregador_id) {
+    valores.push(req.query.carregador_id);
+    filtros.push(`u.carregador_id = $${valores.length}`);
+  }
+  const where = filtros.length ? 'WHERE ' + filtros.join(' AND ') : '';
+  const { rows } = await pool.query(`
+    SELECT f.*, to_char(f.vencimento, 'YYYY-MM-DD') AS vencimento,
+           to_char(f.data_pagamento, 'YYYY-MM-DD') AS data_pagamento,
+           u.endereco, u.codigo_aneel, u.login_id, l.documento, l.nome AS login_nome, c.nome AS carregador_nome
+    FROM faturas f
+    JOIN unidades u ON u.uc = f.uc
+    LEFT JOIN logins l ON l.id = u.login_id
+    LEFT JOIN carregadores c ON c.id = u.carregador_id
+    ${where}
+    ORDER BY f.mes_referencia DESC, c.nome NULLS LAST, u.endereco
+    LIMIT 3000`, valores);
+  res.json(rows);
+}));
+
+app.get('/api/meses', rota(async (req, res) => {
+  const { rows } = await pool.query(
+    'SELECT DISTINCT mes_referencia FROM faturas WHERE mes_referencia IS NOT NULL ORDER BY mes_referencia DESC LIMIT 36'
+  );
+  res.json(rows.map((r) => r.mes_referencia));
+}));
+
+// Recebe o que a extensão puxou do site da Neoenergia
+app.post('/api/sincronizar', rota(async (req, res) => {
+  const loginId = Number(req.body.login_id);
+  const unidades = Array.isArray(req.body.unidades) ? req.body.unidades : [];
+  const faturasPorUc = req.body.faturas || {};
+  if (!loginId) return res.status(400).json({ erro: 'login_id ausente' });
+
+  const cliente = await pool.connect();
+  let qtdFaturas = 0;
+  try {
+    await cliente.query('BEGIN');
+    for (const bruta of unidades) {
+      const u = normalizarUnidade(bruta);
+      if (!u.uc) continue;
+      await cliente.query(
+        `INSERT INTO unidades (uc, login_id, codigo_aneel, endereco, situacao, atualizado_em)
+         VALUES ($1, $2, $3, $4, $5, now())
+         ON CONFLICT (uc) DO UPDATE SET login_id = EXCLUDED.login_id, codigo_aneel = EXCLUDED.codigo_aneel,
+           endereco = EXCLUDED.endereco, situacao = EXCLUDED.situacao, atualizado_em = now()`,
+        [u.uc, loginId, u.codigo_aneel, u.endereco, u.situacao]
+      );
+      for (const fb of faturasPorUc[u.uc] || []) {
+        const f = normalizarFatura(fb);
+        if (!f.numero) continue;
+        await cliente.query(
+          `INSERT INTO faturas (numero, uc, mes_referencia, vencimento, valor, status, data_pagamento, atualizado_em)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+           ON CONFLICT (numero) DO UPDATE SET mes_referencia = EXCLUDED.mes_referencia, vencimento = EXCLUDED.vencimento,
+             valor = EXCLUDED.valor, status = EXCLUDED.status, data_pagamento = EXCLUDED.data_pagamento, atualizado_em = now()`,
+          [f.numero, u.uc, f.mes_referencia, f.vencimento, f.valor, f.status, f.data_pagamento]
+        );
+        qtdFaturas++;
+      }
+    }
+    await cliente.query('UPDATE logins SET ultima_sincronizacao = now() WHERE id = $1', [loginId]);
+    await cliente.query('COMMIT');
+  } catch (e) {
+    await cliente.query('ROLLBACK');
+    throw e;
+  } finally {
+    cliente.release();
+  }
+  res.json({ ok: true, unidades: unidades.length, faturas: qtdFaturas });
+}));
+
+// ---------- Configurações e alertas ----------
+async function lerConfiguracoes() {
+  const { rows } = await pool.query('SELECT chave, valor FROM configuracoes');
+  return Object.fromEntries(rows.map((r) => [r.chave, Number(r.valor)]));
+}
+
+app.get('/api/configuracoes', rota(async (req, res) => res.json(await lerConfiguracoes())));
+
+app.put('/api/configuracoes', rota(async (req, res) => {
+  for (const chave of ['corte_qtd_vencidas', 'corte_dias_atraso', 'aviso_dias_antes']) {
+    if (req.body[chave] !== undefined) {
+      const n = Math.max(0, Math.round(Number(req.body[chave]) || 0));
+      await pool.query('UPDATE configuracoes SET valor = $1 WHERE chave = $2', [String(n), chave]);
+    }
+  }
+  res.json(await lerConfiguracoes());
+}));
+
+app.get('/api/alertas', rota(async (req, res) => {
+  const config = await lerConfiguracoes();
+  const { rows } = await pool.query(`
+    SELECT f.numero, f.uc, f.mes_referencia, to_char(f.vencimento, 'YYYY-MM-DD') AS vencimento, f.valor, f.status,
+           u.endereco, u.codigo_aneel, l.nome AS login_nome, c.nome AS carregador_nome
+    FROM faturas f
+    JOIN unidades u ON u.uc = f.uc
+    LEFT JOIN logins l ON l.id = u.login_id
+    LEFT JOIN carregadores c ON c.id = u.carregador_id`);
+  res.json(calcularAlertas(rows, config));
+}));
+
+// ---------- Site ----------
+app.get('/saude', (req, res) => res.send('ok'));
+app.use(express.static(path.join(__dirname, '..', 'public')));
+
+migrate()
+  .then(() => app.listen(PORT, () => console.log(`Plataforma no ar na porta ${PORT}`)))
+  .catch((e) => {
+    console.error('Erro ao preparar o banco:', e);
+    process.exit(1);
+  });

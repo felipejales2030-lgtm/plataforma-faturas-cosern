@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Faturas Cosern",
+  "version": "0.1.0",
+  "description": "Liga a plataforma de faturas ao site da Neoenergia Cosern: preenche o CPF, puxa as faturas e baixa os PDFs.",
+  "permissions": ["downloads", "storage", "tabs"],
+  "host_permissions": [
+    "https://agenciavirtual.neoenergia.com/*",
+    "https://apineprd.neoenergia.com/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://*.up.railway.app/*", "http://localhost:3000/*"],
+      "js": ["ponte.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://agenciavirtual.neoenergia.com/*"],
+      "js": ["espiao.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://agenciavirtual.neoenergia.com/*"],
+      "js": ["neoenergia.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
