@@ -4,7 +4,7 @@ const express = require('express');
 const cookieParser = require('cookie-parser');
 const { pool, migrate, garantirGrupos } = require('./db');
 const { calcularAlertas, normalizarFatura, normalizarUnidade } = require('./regras');
-const { migrarTupi, sincronizarTupi, agendarTupi } = require('./tupi');
+const { migrarTupi, sincronizarTupi, agendarTupi, exemploLocal } = require('./tupi');
 const { montarPainel } = require('./painel');
 
 const PORT = process.env.PORT || 3000;
@@ -338,8 +338,10 @@ app.get('/api/tupi/diagnostico', rota(async (req, res) => {
            EXISTS (SELECT 1 FROM estacoes e WHERE e.id = r.estacao_id) AS existe
     FROM recargas r GROUP BY r.estacao_id ORDER BY qtd DESC LIMIT 8`);
   const { rows: amostra } = await pool.query('SELECT id, estacao_id, inicio, kwh, valor, status FROM recargas ORDER BY inicio DESC LIMIT 3');
-  const { rows: est } = await pool.query('SELECT id FROM estacoes LIMIT 3');
-  res.json({ porEstacao, amostra, est });
+  const { rows: codigos } = await pool.query('SELECT * FROM estacao_codigos LIMIT 5');
+  const { rows: [semLocal] } = await pool.query(`SELECT count(*)::int AS qtd FROM recargas r WHERE NOT EXISTS (SELECT 1 FROM estacoes e WHERE e.id = r.estacao_id)`);
+  const ex = exemploLocal.valor;
+  res.json({ porEstacao, amostra, codigos, semLocal, exemplo: ex && { chaves: Object.keys(ex), evses: (ex.evses || []).slice(0, 2).map((e) => ({ uid: e.uid, evse_id: e.evse_id, chaves: Object.keys(e) })) } });
 }));
 
 app.get('/api/estacoes', rota(async (req, res) => {

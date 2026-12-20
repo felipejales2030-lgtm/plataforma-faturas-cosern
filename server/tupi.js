@@ -31,6 +31,11 @@ async function migrarTupi() {
       atualizado_tupi TIMESTAMPTZ
     );
     CREATE INDEX IF NOT EXISTS recargas_estacao_inicio_idx ON recargas(estacao_id, inicio);
+    -- Nas recargas a Tupi manda o "stationID" (ex.: CPONENG10), que fica nos EVSEs do local, não o id do local.
+    CREATE TABLE IF NOT EXISTS estacao_codigos (
+      codigo TEXT PRIMARY KEY,
+      estacao_id TEXT NOT NULL REFERENCES estacoes(id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS sincronizacoes_tupi (
       id SERIAL PRIMARY KEY,
       iniciada_em TIMESTAMPTZ DEFAULT now(),
@@ -65,6 +70,7 @@ async function buscarTudo(caminho, parametros = {}) {
 }
 
 let rodando = null;
+const exemploLocal = { valor: null };
 
 async function sincronizarTupi({ desde } = {}) {
   if (rodando) return rodando;
@@ -73,6 +79,7 @@ async function sincronizarTupi({ desde } = {}) {
     try {
       // Estações
       const locais = await buscarTudo('locations');
+      exemploLocal.valor = locais[0] ? JSON.parse(JSON.stringify(locais[0], (k, v) => (k === 'coordinates' || k === 'images' ? undefined : v))) : null;
       for (const l of locais) {
         await pool.query(
           `INSERT INTO estacoes (id, nome, endereco, cidade, atualizado_em) VALUES ($1, $2, $3, $4, now())
@@ -81,6 +88,28 @@ async function sincronizarTupi({ desde } = {}) {
           [String(l.id), l.name || null, l.address || null, l.city || null]
         );
       }
+
+      // Códigos que as recargas usam para apontar para cada local (stationID dos EVSEs)
+      const codigos = new Map();
+      for (const l of locais) {
+        const id = String(l.id);
+        const lista = [l.station_id, l.stationID, l.stationId];
+        for (const e of l.evses || []) lista.push(e.uid, e.evse_id, e.station_id, e.stationID);
+        for (const c of lista) if (c && String(c) !== id) codigos.set(String(c), id);
+      }
+      for (const [codigo, estacaoId] of codigos) {
+        await pool.query(
+          `INSERT INTO estacao_codigos (codigo, estacao_id) VALUES ($1, $2)
+           ON CONFLICT (codigo) DO UPDATE SET estacao_id = EXCLUDED.estacao_id`, [codigo, estacaoId]);
+      }
+      // Corrige recargas já gravadas com o código no lugar do id do local
+      await pool.query(`UPDATE recargas r SET estacao_id = c.estacao_id FROM estacao_codigos c WHERE r.estacao_id = c.codigo`);
+      const { rows: todosCodigos } = await pool.query('SELECT codigo, estacao_id FROM estacao_codigos');
+      for (const c of todosCodigos) codigos.set(c.codigo, c.estacao_id);
+      const traduzir = (s) => {
+        const bruto = String(s.location_id || s.evse_uid || '');
+        return codigos.get(bruto) || codigos.get(String(s.evse_uid || '')) || bruto;
+      };
 
       await garantirGrupos();
 
@@ -106,7 +135,7 @@ async function sincronizarTupi({ desde } = {}) {
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              ON CONFLICT (id) DO UPDATE SET estacao_id = EXCLUDED.estacao_id, inicio = EXCLUDED.inicio, fim = EXCLUDED.fim,
                kwh = EXCLUDED.kwh, valor = EXCLUDED.valor, status = EXCLUDED.status, atualizado_tupi = EXCLUDED.atualizado_tupi`,
-            [String(s.id), String(s.location_id || s.evse_uid || ''), s.start_date_time || null, s.end_date_time || null,
+            [String(s.id), traduzir(s), s.start_date_time || null, s.end_date_time || null,
               s.kwh ?? null, valor, s.status || null, s.last_updated || null]
           );
         }
@@ -157,4 +186,4 @@ function agendarTupi() {
   setInterval(rodar, 6 * 60 * 60 * 1000); // a cada 6 horas
 }
 
-module.exports = { migrarTupi, sincronizarTupi, agendarTupi };
+module.exports = { migrarTupi, sincronizarTupi, agendarTupi, exemploLocal };
