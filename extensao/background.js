@@ -99,7 +99,24 @@ chrome.runtime.onMessage.addListener((msg, sender, responder) => {
         responder(tarefa || null);
         return;
       }
-      if (!tarefa) return;
+      if (msg.tipo === 'SESSAO') {
+        // Acha a tarefa deste CPF/CNPJ, mesmo que tenha sido aberta em outra aba
+        let achada = tarefa && tarefa.login.documento === msg.documento ? tarefa : null;
+        if (!achada) {
+          for (const [id, t] of Object.entries(tarefas)) {
+            if (t.login.documento === msg.documento) {
+              achada = t;
+              delete tarefas[id];
+              tarefas[sender.tab.id] = t;
+              await salvarTarefas(tarefas);
+              break;
+            }
+          }
+        }
+        responder(achada);
+        return;
+      }
+      if (!tarefa) { responder(null); return; }
       if (msg.tipo === 'FASE') {
         tarefa.fase = msg.fase;
         await salvarTarefas(tarefas);

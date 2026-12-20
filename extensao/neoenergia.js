@@ -184,11 +184,38 @@ chrome.runtime.onMessage.addListener((msg, sender, responder) => {
 });
 
 // ---------- Início ----------
+let sincronizando = false;
+
+async function tentarSincronizar() {
+  const sessao = tokenAtual();
+  if (!sessao || sincronizando) return false;
+  // Pergunta se algum login da plataforma está esperando este CPF/CNPJ (em qualquer aba)
+  const t = await enviar({ tipo: 'SESSAO', documento: sessao.documento });
+  if (!t) {
+    if (tarefa && tarefa.fase === 'aguardando') {
+      aviso('Você entrou com outro CPF/CNPJ. Saia e entre com o login certo.', '#b3261e');
+    }
+    return false;
+  }
+  tarefa = t;
+  if (tarefa.fase === 'pronto') return true;
+  sincronizando = true;
+  try {
+    await sincronizar(sessao);
+  } catch (e) {
+    console.warn('[Faturas Cosern]', e);
+    aviso('Erro ao puxar as faturas: ' + e.message, '#b3261e');
+    status('Erro ao puxar as faturas: ' + e.message);
+  } finally {
+    sincronizando = false;
+  }
+  return true;
+}
+
 (async () => {
   tarefa = await enviar({ tipo: 'QUAL_TAREFA' });
-  if (!tarefa) return;
 
-  if (tarefa.fase === 'limpar') {
+  if (tarefa && tarefa.fase === 'limpar') {
     // Sai de qualquer login anterior para entrar no CPF certo
     localStorage.removeItem('token');
     localStorage.removeItem('tokenNeSe');
@@ -199,31 +226,17 @@ chrome.runtime.onMessage.addListener((msg, sender, responder) => {
     return;
   }
 
-  if (tarefa.fase === 'aguardando') {
+  if (tarefa && tarefa.fase === 'aguardando') {
     aviso(`Clique em LOGIN, escolha Rio Grande do Norte se pedir, e entre com o CPF/CNPJ de "${tarefa.login.nome}".`);
     status('Site da Cosern aberto. Esperando você digitar a senha…');
     preencherDocumento();
-    while (true) {
-      const sessao = tokenAtual();
-      if (sessao) {
-        if (sessao.documento !== tarefa.login.documento) {
-          aviso('Você entrou com outro CPF/CNPJ. Saia e entre com o login certo.', '#b3261e');
-          await esperar(3000);
-          continue;
-        }
-        try {
-          await sincronizar(sessao);
-        } catch (e) {
-          aviso('Erro ao puxar as faturas: ' + e.message, '#b3261e');
-          status('Erro ao puxar as faturas: ' + e.message);
-        }
-        return;
-      }
-      await esperar(1500);
-    }
+  } else if (tarefa && tarefa.fase === 'pronto') {
+    aviso('Pronto! Deixe esta aba aberta se quiser baixar PDFs pela plataforma.');
   }
 
-  if (tarefa.fase === 'pronto') {
-    aviso('Pronto! Deixe esta aba aberta se quiser baixar PDFs pela plataforma.');
+  // Fica de olho: quando houver login no site, avisa a plataforma
+  while (true) {
+    if (await tentarSincronizar()) break;
+    await esperar(2000);
   }
 })();
