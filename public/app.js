@@ -135,6 +135,7 @@ async function carregarTudo() {
   desenharLogins();
   desenharUnidades();
   await Promise.all([carregarFaturas(), carregarAlertas(), carregarEstacoes(), carregarPainel(), carregarProtocolos()]);
+  desenharInicio();
 }
 
 function preencherSelect(sel, opcoes, rotulo) {
@@ -679,6 +680,7 @@ function desenharPainel() {
 // ---------- Alertas ----------
 async function carregarAlertas() {
   const a = await api('/alertas');
+  estado.alertas = a;
   const form = $('#form-config');
   for (const k of ['corte_qtd_vencidas', 'corte_dias_atraso', 'aviso_dias_antes']) form.elements[k].value = a.config[k];
 
@@ -858,6 +860,133 @@ $('#form-config').addEventListener('submit', async (e) => {
   await carregarAlertas();
 });
 
+
+// ---------- Início (resumo geral) ----------
+const realCurto = (n) => {
+  const v = Number(n) || 0;
+  if (Math.abs(v) >= 1e6) return 'R$ ' + (v / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mi';
+  if (Math.abs(v) >= 1e3) return 'R$ ' + (v / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) + ' mil';
+  return real(v);
+};
+const pctBR = (n) => (Number.isFinite(n) ? n.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%' : '—');
+function variacao(atual, anterior) {
+  if (!anterior) return '';
+  const v = ((atual - anterior) / Math.abs(anterior)) * 100;
+  if (!Number.isFinite(v)) return '';
+  const sobe = v >= 0;
+  return `<span class="variacao ${sobe ? 'sobe' : 'desce'}">${sobe ? '▲' : '▼'} ${pctBR(Math.abs(v))}</span><span class="vs">vs mês anterior</span>`;
+}
+
+function graficoMeses(meses, totais, mesAtual) {
+  const W = 720, H = 240, esq = 58, dir = 12, topo = 16, base = 30;
+  const larg = W - esq - dir, alt = H - topo - base;
+  const valores = meses.map((m) => totais[m] || { receita: 0, lucro: 0 });
+  const max = Math.max(1, ...valores.map((v) => v.receita));
+  const min = Math.min(0, ...valores.map((v) => v.lucro));
+  const escala = (v) => topo + alt - ((v - min) / (max - min)) * alt;
+  const passo = larg / meses.length;
+  const barra = Math.min(34, passo * 0.56);
+  const linhas = [0, 0.25, 0.5, 0.75, 1].map((f) => {
+    const v = min + (max - min) * f;
+    const y = escala(v);
+    return `<line x1="${esq}" x2="${W - dir}" y1="${y}" y2="${y}" stroke="#eef1ef"/><text x="${esq - 8}" y="${y + 4}" text-anchor="end" class="g-eixo">${realCurto(v).replace('R$ ', '')}</text>`;
+  }).join('');
+  const zero = escala(0);
+  const barras = meses.map((m, i) => {
+    const v = valores[i];
+    const x = esq + passo * i + (passo - barra) / 2;
+    const y = escala(v.receita);
+    const atual = m === mesAtual;
+    return `<rect x="${x}" y="${y}" width="${barra}" height="${Math.max(0, zero - y)}" rx="5" class="g-barra${atual ? ' atual' : ''}"><title>${mesBR(m)}: receita ${real(v.receita)}</title></rect>
+      <text x="${x + barra / 2}" y="${H - 10}" text-anchor="middle" class="g-eixo">${mesBR(m).slice(0, 3)}</text>`;
+  }).join('');
+  const pontos = meses.map((m, i) => [esq + passo * i + passo / 2, escala(valores[i].lucro)]);
+  const caminho = pontos.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const bolinhas = pontos.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="3.5" class="g-ponto"><title>${mesBR(meses[i])}: lucro ${real(valores[i].lucro)}</title></circle>`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" class="grafico" role="img" aria-label="Receita e lucro por mês">
+    ${linhas}<line x1="${esq}" x2="${W - dir}" y1="${zero}" y2="${zero}" stroke="#d5dcd8"/>
+    ${barras}<path d="${caminho}" class="g-linha"/>${bolinhas}</svg>
+    <div class="legenda"><span><i class="l-barra"></i>Receita bruta</span><span><i class="l-linha"></i>Lucro</span><span><i class="l-atual"></i>Mês atual (parcial)</span></div>`;
+}
+
+function desenharInicio() {
+  if (!painel || !estado.alertas) return;
+  const meses = painel.meses;
+  const fechado = meses[meses.length - 2] || meses[0];
+  const anterior = meses[meses.length - 3];
+  const t = painel.totais[fechado] || {};
+  const tAnt = painel.totais[anterior] || {};
+  const tAtual = painel.totais[painel.mes_atual] || {};
+  const margem = t.receita_liquida ? (t.lucro / t.receita_liquida) * 100 : NaN;
+  const margemAnt = tAnt.receita_liquida ? (tAnt.lucro / tAnt.receita_liquida) * 100 : NaN;
+  const recargas = painel.carregadores.reduce((s, c) => s + ((c.meses[fechado] || {}).recargas || 0), 0);
+  const recargasAnt = painel.carregadores.reduce((s, c) => s + ((c.meses[anterior] || {}).recargas || 0), 0);
+
+  $('#inicio-titulo').textContent = `Resultado de ${mesBR(fechado)}`;
+  $('#inicio-subtitulo').innerHTML = `${t.provisorio ? '<span class="situacao provisorio">Provisório</span> ainda faltam contas da Cosern' : '<span class="situacao fechado">Fechado</span>'} · mês atual (${mesBR(painel.mes_atual)}) até hoje: receita ${esc(real(tAtual.receita || 0))}`;
+  $('#inicio-kpis').innerHTML = [
+    ['Receita bruta', real(t.receita), variacao(t.receita, tAnt.receita), ''],
+    ['Lucro', real(t.lucro), variacao(t.lucro, tAnt.lucro), 'destaque'],
+    ['Margem', pctBR(margem), Number.isFinite(margemAnt) ? `<span class="vs">${pctBR(margemAnt)} no mês anterior</span>` : '', ''],
+    ['Recargas', recargas.toLocaleString('pt-BR'), variacao(recargas, recargasAnt), ''],
+    ['Energia vendida', Math.round(t.kwh || 0).toLocaleString('pt-BR') + ' kWh', variacao(t.kwh, tAnt.kwh), ''],
+  ].map(([r, v, d, cls]) => `<div class="kpi-grande ${cls}"><div class="rotulo">${r}</div><div class="valor${String(v).startsWith('-') ? ' negativo' : ''}">${esc(v)}</div><div class="delta">${d}</div></div>`).join('');
+
+  $('#inicio-grafico').innerHTML = graficoMeses(meses, painel.totais, painel.mes_atual);
+
+  // Ranking de carregadores no mês fechado
+  const linhas = painel.carregadores
+    .map((c) => ({ nome: c.nome, ...(c.meses[fechado] || {}) }))
+    .filter((x) => x.receita > 0 || x.energia > 0);
+  const ordenados = linhas.slice().sort((a, b) => b.lucro - a.lucro);
+  const maior = Math.max(1, ...ordenados.map((x) => Math.abs(x.lucro)));
+  const item = (x) => `<li><div class="rk-nome">${esc(x.nome)}</div>
+      <div class="rk-barra"><span class="${x.lucro < 0 ? 'neg' : ''}" style="width:${Math.max(2, (Math.abs(x.lucro) / maior) * 100)}%"></span></div>
+      <div class="rk-valor${x.lucro < 0 ? ' negativo' : ''}">${esc(real(x.lucro))}</div></li>`;
+  const piores = ordenados.filter((x) => x.lucro < 0).reverse().slice(0, 5);
+  $('#inicio-ranking').innerHTML = ordenados.length
+    ? `<ol class="ranking">${ordenados.slice(0, 6).map(item).join('')}</ol>` +
+      (piores.length ? `<h3 class="sub">Com prejuízo em ${esc(mesBR(fechado))}</h3><ol class="ranking">${piores.map(item).join('')}</ol>` : '')
+    : '<p class="sem-dados">Sem recargas neste mês.</p>';
+
+  // Pontos de atenção
+  const a = estado.alertas;
+  const riscos = a.itens.filter((i) => i.nivel === 'risco_corte');
+  const vencidasValor = a.itens.reduce((s, i) => s + (i.valor_vencido || 0), 0);
+  const unidadesVencidas = a.itens.filter((i) => i.nivel !== 'a_vencer').length;
+  const aVencer = a.itens.reduce((s, i) => s + i.a_vencer.length, 0);
+  const protVencidos = (a.protocolos || []).filter((p) => p.dias < 0).length;
+  const protPerto = (a.protocolos || []).length - protVencidos;
+  const p = painel.pendencias || {};
+  const semContrato = linhas.filter((x) => x.sem_contrato && x.receita > 0).length;
+  const atencao = [
+    [riscos.length, 'unidade(s) com risco de corte', 'alertas', 'vermelho'],
+    [unidadesVencidas, `unidade(s) com conta vencida · ${real(vencidasValor)}`, 'alertas', 'vermelho'],
+    [protVencidos, 'protocolo(s) da Cosern com prazo vencido', 'protocolos', 'vermelho'],
+    [protPerto, 'protocolo(s) com prazo chegando', 'protocolos', 'ambar'],
+    [aVencer, `conta(s) vencendo nos próximos ${a.config.aviso_dias_antes} dias`, 'alertas', 'ambar'],
+    [semContrato, 'carregador(es) com receita e sem contrato do local', 'contratos', 'ambar'],
+    [p.unidades_sem_carregador || 0, 'unidade(s) da Cosern sem carregador', 'unidades', 'ambar'],
+    [p.usinas_sem_rateio || 0, 'geradora(s) solar(es) com rateio abaixo de 100%', 'usinas', 'ambar'],
+  ].filter(([n]) => n > 0);
+  $('#inicio-atencao').innerHTML = atencao.length
+    ? atencao.map(([n, txt, abaDestino, cor]) => `<button class="atencao ${cor}" data-ir="${abaDestino}"><b>${n}</b><span>${esc(txt)}</span><i>›</i></button>`).join('')
+    : '<p class="tudo-certo">Tudo em dia: nenhuma conta vencida nem pendência.</p>';
+
+  // Atualização dos dados
+  const quando = (d) => (d ? new Date(d).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'nunca');
+  const ultimaCosern = estado.logins.map((l) => l.ultima_sincronizacao).filter(Boolean).sort().pop();
+  $('#inicio-dados').innerHTML = `
+    <div><span class="rotulo">Recargas da Tupi</span><b>${esc(quando(p.ultima_tupi))}</b><span class="ajuda">atualiza sozinha a cada 6 horas</span></div>
+    <div><span class="rotulo">Contas da Cosern</span><b>${esc(quando(ultimaCosern))}</b><span class="ajuda">em Logins Cosern › Entrar e atualizar</span></div>
+    <div><span class="rotulo">Carregadores</span><b>${painel.carregadores.length}</b><span class="ajuda">${estado.unidades.length} unidades da Cosern</span></div>`;
+}
+
+$('#aba-inicio').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-ir]');
+  if (b) document.querySelector(`nav button[data-aba="${b.dataset.ir}"]`).click();
+});
+
 // ---------- Abas e entrada ----------
 document.querySelectorAll('nav button').forEach((b) =>
   b.addEventListener('click', () => {
@@ -989,6 +1118,7 @@ async function iniciar() {
     return;
   }
   $('#usuario-atual').textContent = estado.eu.nome;
+  $('#usuario-atual').dataset.inicial = (estado.eu.nome || '?').trim().charAt(0).toUpperCase();
   $('#cartao-usuarios').classList.toggle('escondido', !estado.eu.admin);
   mostrarTela('app');
   verificarExtensao();

@@ -4,11 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Faturas Cosern x Carregadores</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
   <section id="tela-entrar" class="escondido">
     <form id="form-entrar" class="cartao entrar">
+<div class="logo"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2Z" fill="#fff"/></svg></div>
       <h1>Faturas Cosern</h1>
       <p>Entre com seu usuário e senha.</p>
       <input id="entrar-usuario" placeholder="Usuário" autocomplete="username" autocapitalize="none" required>
@@ -17,6 +21,7 @@
       <p id="erro-entrar" class="erro"></p>
     </form>
     <form id="form-primeiro" class="cartao entrar escondido">
+<div class="logo"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2Z" fill="#fff"/></svg></div>
       <h1>Primeiro acesso</h1>
       <p>Crie o seu usuário de administrador. Para confirmar que é você, digite também a <b>senha atual da plataforma</b> (a que você usava até hoje). Depois disso ela deixa de valer e cada pessoa entra com o próprio usuário.</p>
       <input type="password" id="primeiro-senha-plataforma" placeholder="Senha atual da plataforma" autocomplete="off" required>
@@ -31,7 +36,7 @@
 
   <section id="tela-app" class="escondido">
     <header>
-      <h1>Faturas Cosern x Carregadores</h1>
+      <div class="marca"><div class="logo"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2Z" fill="#fff"/></svg></div><h1>Faturas Cosern<small>Carregadores, energia e lucro</small></h1></div>
       <span id="status-extensao" class="etiqueta">Verificando extensão…</span>
       <span id="usuario-atual" class="usuario-atual"></span>
       <button id="botao-sair" class="discreto">Sair</button>
@@ -40,7 +45,8 @@
     <div id="faixa-alerta" class="faixa escondido"></div>
 
     <nav>
-      <button data-aba="painel" class="ativa">Painel de lucro</button>
+      <button data-aba="inicio" class="ativa">Início</button>
+      <button data-aba="painel">Painel de lucro</button>
       <button data-aba="alertas">Alertas</button>
       <button data-aba="protocolos">Protocolos Cosern</button>
       <button data-aba="faturas">Faturas</button>
@@ -53,7 +59,36 @@
 
     <main>
       <!-- PAINEL -->
-      <section id="aba-painel" class="aba">
+      <section id="aba-inicio" class="aba">
+        <div class="inicio-topo">
+          <div>
+            <h2 id="inicio-titulo">Resultado do mês</h2>
+            <div id="inicio-subtitulo" class="ajuda"></div>
+          </div>
+          <button class="secundario" data-ir="painel">Ver painel completo</button>
+        </div>
+        <div id="inicio-kpis" class="kpis-grandes"></div>
+        <div class="inicio-grade">
+          <div class="cartao">
+            <h2>Receita e lucro, últimos 12 meses</h2>
+            <div id="inicio-grafico"></div>
+          </div>
+          <div class="cartao">
+            <h2>Precisa de atenção</h2>
+            <div id="inicio-atencao" class="lista-atencao"></div>
+          </div>
+          <div class="cartao">
+            <h2>Carregadores que mais lucraram</h2>
+            <div id="inicio-ranking"></div>
+          </div>
+          <div class="cartao">
+            <h2>Atualização dos dados</h2>
+            <div id="inicio-dados" class="dados-status"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="aba-painel" class="aba escondido">
         <div class="cartao">
           <div class="acoes">
             <h2 style="margin:0;flex:1">Lucro por carregador</h2>
