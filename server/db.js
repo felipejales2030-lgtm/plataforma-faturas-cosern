@@ -72,7 +72,8 @@ async function migrate() {
     INSERT INTO configuracoes (chave, valor) VALUES
       ('corte_qtd_vencidas', '2'),
       ('corte_dias_atraso', '30'),
-      ('aviso_dias_antes', '5')
+      ('aviso_dias_antes', '5'),
+      ('taxa_tupi', '0')
     ON CONFLICT (chave) DO NOTHING;
   `);
 }

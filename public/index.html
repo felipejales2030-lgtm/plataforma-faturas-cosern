@@ -49,7 +49,7 @@
           <table>
             <thead>
               <tr>
-                <th>Carregador</th><th class="num">Recargas</th><th class="num">kWh vendido</th><th class="num">Receita</th>
+                <th>Carregador</th><th class="num">Recargas</th><th class="num">kWh vendido</th><th class="num">Receita bruta</th><th class="num">Taxa Tupi</th>
                 <th class="num">Energia Cosern</th><th class="num">Local (comissão/aluguel)</th><th class="num">Lucro</th><th class="num">Margem</th><th>Situação</th>
               </tr>
             </thead>
@@ -60,7 +60,7 @@
         <div class="cartao">
           <h2>Últimos 12 meses (todos os carregadores)</h2>
           <table>
-            <thead><tr><th>Mês</th><th class="num">kWh vendido</th><th class="num">Receita</th><th class="num">Energia</th><th class="num">Local</th><th class="num">Lucro</th><th>Situação</th></tr></thead>
+            <thead><tr><th>Mês</th><th class="num">kWh vendido</th><th class="num">Receita bruta</th><th class="num">Taxa Tupi</th><th class="num">Energia</th><th class="num">Local</th><th class="num">Lucro</th><th>Situação</th></tr></thead>
             <tbody id="tabela-historico"></tbody>
           </table>
         </div>
@@ -68,7 +68,7 @@
           <h2>Como ler este painel</h2>
           <ul>
             <li><b>Mês de uso</b>: tudo é contado no mês em que a energia foi usada, não quando o dinheiro entrou ou saiu.</li>
-            <li><b>Receita</b>: recargas feitas pelos clientes no mês (dados da Tupi), mesmo que o repasse caia no mês seguinte.</li>
+            <li><b>Receita bruta</b>: recargas feitas pelos clientes no mês (valor cobrado na Tupi), mesmo que o repasse caia no mês seguinte. <b>Taxa Tupi</b>: a % que a Tupi retém no repasse (aba Contratos dos locais). O lucro é calculado sobre o que sobra.</li>
             <li><b>Energia Cosern</b>: cada conta é dividida pelos dias do período de leitura, e cada mês recebe os dias que são dele. Dias que ainda não têm conta usam a média diária das últimas contas da unidade (<i>estimado</i>).</li>
             <li><b>Local</b>: % das recargas e/ou aluguel fixo do contrato válido no mês (aba Contratos dos locais), mesmo que seja pago até o 5º dia útil do mês seguinte.</li>
             <li><b>Provisório</b>: falta alguma conta da Cosern ou o mês ainda não acabou; os números podem mudar. <b>Fechado</b>: todas as contas do mês já chegaram.</li>
@@ -155,6 +155,12 @@
 
       <!-- CONTRATOS -->
       <section id="aba-contratos" class="aba escondido">
+        <form id="form-taxa-tupi" class="cartao">
+          <h2>Taxa da Tupi</h2>
+          <p class="ajuda">A % que a Tupi desconta das recargas antes do repasse (o "take rate" do contrato com a Tupi). O painel mostra a receita bruta, essa taxa e o lucro em cima do valor líquido.</p>
+          <label class="inline"><input type="text" id="taxa-tupi" inputmode="decimal" class="curto" placeholder="0"> % das recargas</label>
+          <button type="submit">Salvar taxa</button> <span id="taxa-salva" class="salvo"></span>
+        </form>
         <div class="cartao">
           <h2>Quanto cada carregador paga ao dono do local</h2>
           <p class="ajuda">Cadastre a regra de cada carregador: uma <b>% sobre o valor das recargas</b>, um <b>aluguel fixo por mês</b> e/ou a <b>tarifa da energia paga ao dono do local</b> (R$ por kWh; a plataforma multiplica pelo kWh das recargas da Tupi). Use a tarifa quando o carregador não tem conta da Cosern própria.

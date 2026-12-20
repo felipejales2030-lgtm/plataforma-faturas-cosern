@@ -254,6 +254,10 @@ async function lerConfiguracoes() {
 app.get('/api/configuracoes', rota(async (req, res) => res.json(await lerConfiguracoes())));
 
 app.put('/api/configuracoes', rota(async (req, res) => {
+  if (req.body.taxa_tupi !== undefined) {
+    const t = Math.min(100, Math.max(0, Number(String(req.body.taxa_tupi).replace(',', '.')) || 0));
+    await pool.query("INSERT INTO configuracoes (chave, valor) VALUES ('taxa_tupi', $1) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor", [String(t)]);
+  }
   for (const chave of ['corte_qtd_vencidas', 'corte_dias_atraso', 'aviso_dias_antes']) {
     if (req.body[chave] !== undefined) {
       const n = Math.max(0, Math.round(Number(req.body[chave]) || 0));

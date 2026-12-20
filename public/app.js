@@ -273,6 +273,13 @@ $('#lista-usinas').addEventListener('click', async (e) => {
 });
 
 // ---------- Contratos ----------
+$('#form-taxa-tupi').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await api('/configuracoes', { method: 'PUT', body: { taxa_tupi: $('#taxa-tupi').value } });
+  $('#taxa-salva').textContent = '✓ Salvo';
+  await carregarPainel();
+});
+
 function desenharContratos() {
   const tb = $('#tabela-contratos');
   if (!estado.contratos.length) {
@@ -517,12 +524,15 @@ const kwh = (n) => Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigit
 function desenharPainel() {
   if (!painel) return;
   const mes = $('#painel-mes').value;
-  const linhas = painel.carregadores.map((c) => ({ nome: c.nome, ...c.meses[mes] }));
+  // Esconde carregadores sem nenhum movimento no mês
+  const linhas = painel.carregadores.map((c) => ({ nome: c.nome, ...c.meses[mes] })).filter((l) => l.receita || l.energia || l.custo_local);
   const t = painel.totais[mes];
-  const margem = t.receita ? (t.lucro / t.receita) * 100 : null;
+  const margem = t.receita_liquida ? (t.lucro / t.receita_liquida) * 100 : null;
 
+  $('#taxa-tupi').value = painel.taxa_tupi ? String(painel.taxa_tupi).replace('.', ',') : '';
   $('#painel-resumo').innerHTML = [
-    ['Receita das recargas', real(t.receita)],
+    ['Receita bruta das recargas', real(t.receita)],
+    [`Taxa Tupi (${pct(painel.taxa_tupi)})`, real(t.taxa_tupi)],
     ['Energia Cosern', real(t.energia)],
     ['Comissão/aluguel dos locais', real(t.custo_local)],
     ['Lucro', real(t.lucro), t.lucro < 0],
@@ -543,7 +553,7 @@ function desenharPainel() {
 
   const tb = $('#tabela-painel');
   if (!linhas.length) {
-    tb.innerHTML = '<tr><td colspan="9" class="sem-dados">Cadastre os carregadores e ligue as estações e unidades a eles.</td></tr>';
+    tb.innerHTML = '<tr><td colspan="10" class="sem-dados">Cadastre os carregadores e ligue as estações e unidades a eles.</td></tr>';
     $('#rodape-painel').innerHTML = '';
   } else {
     linhas.sort((a, b) => b.lucro - a.lucro);
@@ -553,6 +563,7 @@ function desenharPainel() {
         <td class="num">${l.recargas}</td>
         <td class="num">${kwh(l.kwh)}</td>
         <td class="num">${real(l.receita)}</td>
+        <td class="num">${real(l.taxa_tupi)}</td>
         <td class="num">${real(l.energia)}${l.energia_estimada > 0 ? `<span class="estimado">${real(l.energia_estimada)} estimado</span>` : ''}${l.energia_local > 0 ? `<span class="ajuda" style="display:block">${real(l.energia_local)} pago ao local</span>` : ''}</td>
         <td class="num">${real(l.custo_local)}${l.comissao_percentual ? `<span class="ajuda" style="display:block">${pct(l.comissao_percentual)}${l.aluguel ? ' + aluguel' : ''}</span>` : l.aluguel ? '<span class="ajuda" style="display:block">aluguel</span>' : ''}</td>
         <td class="num ${l.lucro < 0 ? 'negativo' : ''}">${real(l.lucro)}</td>
@@ -561,13 +572,13 @@ function desenharPainel() {
       </tr>`).join('');
     $('#rodape-painel').innerHTML = `
       <tr><td>Total</td><td class="num">${linhas.reduce((s, l) => s + l.recargas, 0)}</td><td class="num">${kwh(t.kwh)}</td>
-      <td class="num">${real(t.receita)}</td><td class="num">${real(t.energia)}</td><td class="num">${real(t.custo_local)}</td>
+      <td class="num">${real(t.receita)}</td><td class="num">${real(t.taxa_tupi)}</td><td class="num">${real(t.energia)}</td><td class="num">${real(t.custo_local)}</td>
       <td class="num ${t.lucro < 0 ? 'negativo' : ''}">${real(t.lucro)}</td><td class="num">${pct(margem)}</td><td></td></tr>`;
   }
 
   $('#tabela-historico').innerHTML = [...painel.meses].reverse().map((m) => {
     const x = painel.totais[m];
-    return `<tr><td>${mesBR(m)}</td><td class="num">${kwh(x.kwh)}</td><td class="num">${real(x.receita)}</td><td class="num">${real(x.energia)}</td>
+    return `<tr><td>${mesBR(m)}</td><td class="num">${kwh(x.kwh)}</td><td class="num">${real(x.receita)}</td><td class="num">${real(x.taxa_tupi)}</td><td class="num">${real(x.energia)}</td>
       <td class="num">${real(x.custo_local)}</td><td class="num ${x.lucro < 0 ? 'negativo' : ''}">${real(x.lucro)}</td>
       <td>${!x.receita && !x.energia ? '<span class="ajuda">sem dados</span>' : etiquetaSituacao(x.provisorio ? 'provisorio' : 'fechado')}</td></tr>`;
   }).join('');

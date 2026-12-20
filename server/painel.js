@@ -3,6 +3,11 @@
 // Comissão: regra do contrato do local válida no mês (% das recargas e/ou aluguel fixo).
 const { pool } = require('./db');
 
+async function taxaTupi() {
+  const { rows } = await pool.query("SELECT valor FROM configuracoes WHERE chave = 'taxa_tupi'");
+  return rows.length ? Number(rows[0].valor) || 0 : 0;
+}
+
 const DIA = 86400000;
 const iso = (d) => new Date(d).toISOString().slice(0, 10);
 const mesDe = (dataIso) => dataIso.slice(0, 7);
@@ -41,6 +46,7 @@ function periodoDaFatura(f) {
 
 async function montarPainel(qtdMeses = 12) {
   const meses = ultimosMeses(qtdMeses);
+  const taxa = await taxaTupi();
   const primeiroDia = meses[0] + '-01';
   const hoje = hojeBR();
   const mesAtual = mesDe(hoje);
@@ -159,12 +165,14 @@ async function montarPainel(qtdMeses = 12) {
       x.aluguel = aluguel;
       x.energia = x.energia_real + x.energia_estimada + x.energia_local;
       x.custo_local = x.comissao + x.aluguel;
-      x.lucro = x.receita - x.energia - x.custo_local;
-      x.margem = x.receita ? (x.lucro / x.receita) * 100 : null;
+      x.taxa_tupi = (x.receita * taxa) / 100; // take rate retido pela Tupi no repasse
+      x.receita_liquida = x.receita - x.taxa_tupi;
+      x.lucro = x.receita_liquida - x.energia - x.custo_local;
+      x.margem = x.receita_liquida ? (x.lucro / x.receita_liquida) * 100 : null;
       x.sem_contrato = !contrato;
       x.tem_unidade = temUnidade.has(item.id);
       x.situacao = m >= mesAtual || x.dias_sem_conta > 0 ? 'provisorio' : 'fechado';
-      for (const k of ['receita', 'kwh', 'energia_real', 'energia_estimada', 'energia_local', 'energia', 'comissao', 'custo_local', 'lucro']) {
+      for (const k of ['receita', 'taxa_tupi', 'receita_liquida', 'kwh', 'energia_real', 'energia_estimada', 'energia_local', 'energia', 'comissao', 'custo_local', 'lucro']) {
         x[k] = Math.round(x[k] * 100) / 100;
       }
     }
@@ -173,21 +181,23 @@ async function montarPainel(qtdMeses = 12) {
 
   const totais = {};
   for (const m of meses) {
-    const t = { receita: 0, energia: 0, custo_local: 0, lucro: 0, kwh: 0, provisorio: false };
+    const t = { receita: 0, taxa_tupi: 0, receita_liquida: 0, energia: 0, custo_local: 0, lucro: 0, kwh: 0, provisorio: false };
     for (const item of resultado) {
       const x = item.meses[m];
       t.receita += x.receita;
+      t.taxa_tupi += x.taxa_tupi;
+      t.receita_liquida += x.receita_liquida;
       t.energia += x.energia;
       t.custo_local += x.custo_local;
       t.lucro += x.lucro;
       t.kwh += x.kwh;
       if (x.situacao === 'provisorio') t.provisorio = true;
     }
-    for (const k of ['receita', 'energia', 'custo_local', 'lucro', 'kwh']) t[k] = Math.round(t[k] * 100) / 100;
+    for (const k of ['receita', 'taxa_tupi', 'receita_liquida', 'energia', 'custo_local', 'lucro', 'kwh']) t[k] = Math.round(t[k] * 100) / 100;
     totais[m] = t;
   }
 
-  return { meses, mes_atual: mesAtual, carregadores: resultado, totais, pendencias: pend[0] };
+  return { meses, mes_atual: mesAtual, taxa_tupi: taxa, carregadores: resultado, totais, pendencias: pend[0] };
 }
 
 module.exports = { montarPainel, periodoDaFatura, ultimosMeses };
