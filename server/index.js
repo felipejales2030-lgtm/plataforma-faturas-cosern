@@ -340,8 +340,11 @@ app.get('/api/tupi/diagnostico', rota(async (req, res) => {
   const { rows: amostra } = await pool.query('SELECT id, estacao_id, inicio, kwh, valor, status FROM recargas ORDER BY inicio DESC LIMIT 3');
   const { rows: codigos } = await pool.query('SELECT * FROM estacao_codigos LIMIT 5');
   const { rows: [semLocal] } = await pool.query(`SELECT count(*)::int AS qtd FROM recargas r WHERE NOT EXISTS (SELECT 1 FROM estacoes e WHERE e.id = r.estacao_id)`);
+  const { rows: porMes } = await pool.query(`SELECT to_char(inicio AT TIME ZONE 'America/Fortaleza','YYYY-MM') AS mes, count(*)::int AS qtd,
+      count(DISTINCT id)::int AS distintas, sum(valor)::float AS valor, sum(kwh)::float AS kwh, max(valor)::float AS maior
+    FROM recargas WHERE coalesce(status,'') <> 'INVALID' GROUP BY 1 ORDER BY 1 DESC LIMIT 6`);
   const ex = exemploLocal.valor;
-  res.json({ porEstacao, amostra, codigos, semLocal, exemplo: ex && { chaves: Object.keys(ex), evses: (ex.evses || []).slice(0, 2).map((e) => ({ uid: e.uid, evse_id: e.evse_id, chaves: Object.keys(e) })) } });
+  res.json({ porMes, porEstacao, amostra, codigos, semLocal, exemplo: ex && { chaves: Object.keys(ex), evses: (ex.evses || []).slice(0, 2).map((e) => ({ uid: e.uid, evse_id: e.evse_id, chaves: Object.keys(e) })) } });
 }));
 
 app.get('/api/estacoes', rota(async (req, res) => {
