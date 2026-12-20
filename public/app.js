@@ -174,10 +174,12 @@ function desenharUnidades() {
   tb.innerHTML = estado.unidades.filter((u) => !/desligad/i.test(u.situacao || '')).map((u) => {
     const ligadas = u.carregador_id ? estacoes.filter((e) => e.carregador_id === u.carregador_id).map((e) => e.id) : [];
     const selects = (ligadas.length ? ligadas : ['']).map((id) => `<select data-uc="${esc(u.uc)}" class="sel-estacao">${opcoes(id)}</select>`).join('<br>');
-    const mais = ligadas.length ? `<br><button class="secundario mini" data-mais="${esc(u.uc)}">+ outro carregador</button>` : '';
+    const mais = ligadas.length
+      ? `<span class="salvo">✓ Salvo</span><br><button class="secundario mini" data-mais="${esc(u.uc)}">+ outro carregador</button>`
+      : '<span class="ajuda pendente">ainda não escolhido</span>';
     return `
     <tr>
-      <td>${esc(formatarUc(u))}</td>
+      <td class="nowrap">${esc(formatarUc(u))}</td>
       <td>${esc(u.endereco)}</td>
       <td>${esc(u.situacao)}</td>
       <td>${esc(u.login_nome)}</td>
@@ -189,6 +191,8 @@ function desenharUnidades() {
 async function salvarEstacoesDaUnidade(uc) {
   const celula = document.querySelector(`td.estacoes-uc[data-uc="${uc}"]`);
   const ids = [...celula.querySelectorAll('select')].map((s) => s.value).filter(Boolean);
+  celula.querySelectorAll('.salvo, .pendente').forEach((el) => el.remove());
+  celula.insertAdjacentHTML('beforeend', '<span class="ajuda salvando">Salvando…</span>');
   await api(`/unidades/${uc}/estacoes`, { method: 'PUT', body: { estacoes: ids } });
   await carregarTudo();
 }
