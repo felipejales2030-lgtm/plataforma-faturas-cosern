@@ -32,6 +32,7 @@ async function migrarTupi() {
     );
     CREATE INDEX IF NOT EXISTS recargas_estacao_inicio_idx ON recargas(estacao_id, inicio);
     -- Nas recargas a Tupi manda o "stationID" (ex.: CPONENG10), que fica nos EVSEs do local, não o id do local.
+    CREATE TABLE IF NOT EXISTS tupi_dias_falhos (dia DATE PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS estacao_codigos (
       codigo TEXT PRIMARY KEY,
       estacao_id TEXT NOT NULL REFERENCES estacoes(id) ON DELETE CASCADE
@@ -115,6 +116,10 @@ async function sincronizarTupi({ desde } = {}) {
 
       // Recargas: da última sincronização (com folga de 3 dias) ou dos últimos 13 meses
       let inicio = desde;
+      // Uma vez só: busca de novo os últimos 13 meses inteiros, para preencher buracos de sincronizações antigas
+      const { rows: [revisao] } = await pool.query("SELECT valor FROM configuracoes WHERE chave = 'tupi_revisao_completa'");
+      const fazerRevisao = !inicio && !revisao;
+      if (fazerRevisao) inicio = new Date(Date.now() - 395 * 86400000);
       if (!inicio) {
         const { rows } = await pool.query('SELECT max(atualizado_tupi) AS ultima FROM recargas');
         const ultima = rows[0].ultima ? new Date(rows[0].ultima) : null;
@@ -159,6 +164,32 @@ async function sincronizarTupi({ desde } = {}) {
           }
         }
       }
+      // Dias que falharam antes: tenta de novo, um por um
+      const { rows: pendentes } = await pool.query("SELECT to_char(dia, 'YYYY-MM-DD') AS dia FROM tupi_dias_falhos ORDER BY dia");
+      for (const { dia } of pendentes) {
+        if (falhas.includes(dia)) continue;
+        const d = new Date(dia + 'T00:00:00Z').getTime();
+        try {
+          await janela(new Date(d), new Date(d + 86400000));
+          await pool.query('DELETE FROM tupi_dias_falhos WHERE dia = $1', [dia]);
+        } catch (e) {
+          falhas.push(dia);
+        }
+      }
+      for (const dia of falhas) await pool.query('INSERT INTO tupi_dias_falhos (dia) VALUES ($1) ON CONFLICT DO NOTHING', [dia]);
+      if (fazerRevisao) {
+        await pool.query("INSERT INTO configuracoes (chave, valor) VALUES ('tupi_revisao_completa', $1) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor", [new Date().toISOString()]);
+      }
+
+      // Recargas de estações que não estão mais na lista de locais da Tupi: cria a estação para não sumirem
+      await pool.query(`
+        INSERT INTO estacoes (id, nome, atualizado_em)
+        SELECT DISTINCT r.estacao_id, 'Estação ' || r.estacao_id || ' (fora da lista atual da Tupi)', now()
+        FROM recargas r
+        WHERE r.estacao_id <> '' AND NOT EXISTS (SELECT 1 FROM estacoes e WHERE e.id = r.estacao_id)
+        ON CONFLICT (id) DO NOTHING`);
+      await garantirGrupos();
+
       if (falhas.length && !qtd) throw new Error('A Tupi não devolveu nenhuma recarga (erro 500).');
       const sessoes = { length: qtd };
 
