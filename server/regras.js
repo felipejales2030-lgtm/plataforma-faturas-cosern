@@ -37,6 +37,8 @@ function normalizarFatura(f) {
     valor: numero(f.valorEmissao),
     status: String(f.statusFatura || '').trim() || null,
     data_pagamento: dataValida(f.dataPagamento),
+    periodo_inicio: dataValida(f.dataInicioPeriodo),
+    periodo_fim: dataValida(f.dataFimPeriodo),
   };
 }
 

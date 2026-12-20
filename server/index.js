@@ -106,6 +106,40 @@ app.delete('/api/carregadores/:id', rota(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---------- Contratos (custo do local) ----------
+app.get('/api/contratos', rota(async (req, res) => {
+  const { rows } = await pool.query(`
+    SELECT ct.*, c.nome AS carregador_nome FROM contratos ct
+    JOIN carregadores c ON c.id = ct.carregador_id
+    ORDER BY c.nome, ct.inicio DESC`);
+  res.json(rows);
+}));
+
+app.post('/api/contratos', rota(async (req, res) => {
+  const carregadorId = Number(req.body.carregador_id);
+  const inicio = String(req.body.inicio || '').slice(0, 7);
+  const percentual = Math.max(0, Number(String(req.body.percentual || 0).replace(',', '.')) || 0);
+  const aluguel = Math.max(0, Number(String(req.body.aluguel || 0).replace(',', '.')) || 0);
+  if (!carregadorId || !/^\d{4}-\d{2}$/.test(inicio)) {
+    return res.status(400).json({ erro: 'Escolha o carregador e o mês de início.' });
+  }
+  if (!percentual && !aluguel) {
+    return res.status(400).json({ erro: 'Informe a % sobre as recargas, o aluguel fixo, ou os dois.' });
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO contratos (carregador_id, inicio, percentual, aluguel, observacao) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (carregador_id, inicio) DO UPDATE SET percentual = EXCLUDED.percentual, aluguel = EXCLUDED.aluguel,
+       observacao = EXCLUDED.observacao RETURNING *`,
+    [carregadorId, inicio, percentual, aluguel, String(req.body.observacao || '').trim() || null]
+  );
+  res.json(rows[0]);
+}));
+
+app.delete('/api/contratos/:id', rota(async (req, res) => {
+  await pool.query('DELETE FROM contratos WHERE id = $1', [req.params.id]);
+  res.json({ ok: true });
+}));
+
 // ---------- Unidades ----------
 app.get('/api/unidades', rota(async (req, res) => {
   const { rows } = await pool.query(`
@@ -186,11 +220,13 @@ app.post('/api/sincronizar', rota(async (req, res) => {
         const f = normalizarFatura(fb);
         if (!f.numero) continue;
         await cliente.query(
-          `INSERT INTO faturas (numero, uc, mes_referencia, vencimento, valor, status, data_pagamento, atualizado_em)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+          `INSERT INTO faturas (numero, uc, mes_referencia, vencimento, valor, status, data_pagamento, periodo_inicio, periodo_fim, atualizado_em)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
            ON CONFLICT (numero) DO UPDATE SET mes_referencia = EXCLUDED.mes_referencia, vencimento = EXCLUDED.vencimento,
-             valor = EXCLUDED.valor, status = EXCLUDED.status, data_pagamento = EXCLUDED.data_pagamento, atualizado_em = now()`,
-          [f.numero, u.uc, f.mes_referencia, f.vencimento, f.valor, f.status, f.data_pagamento]
+             valor = EXCLUDED.valor, status = EXCLUDED.status, data_pagamento = EXCLUDED.data_pagamento,
+             periodo_inicio = COALESCE(EXCLUDED.periodo_inicio, faturas.periodo_inicio),
+             periodo_fim = COALESCE(EXCLUDED.periodo_fim, faturas.periodo_fim), atualizado_em = now()`,
+          [f.numero, u.uc, f.mes_referencia, f.vencimento, f.valor, f.status, f.data_pagamento, f.periodo_inicio, f.periodo_fim]
         );
         qtdFaturas++;
       }

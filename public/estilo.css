@@ -46,3 +46,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .alerta ul { margin: 6px 0 0; padding-left: 18px; }
 .log { margin-top: 12px; font-size: 13px; color: #34433b; white-space: pre-line; }
 .sem-dados { color: #6b7a72; padding: 10px 0; }
+label.inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+input.curto { width: 80px; flex: none; min-width: 0; }
+.linha label.inline input { flex: none; }

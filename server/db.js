@@ -49,6 +49,17 @@ async function migrate() {
       chave TEXT PRIMARY KEY,
       valor TEXT NOT NULL
     );
+    ALTER TABLE faturas ADD COLUMN IF NOT EXISTS periodo_inicio DATE;
+    ALTER TABLE faturas ADD COLUMN IF NOT EXISTS periodo_fim DATE;
+    CREATE TABLE IF NOT EXISTS contratos (
+      id SERIAL PRIMARY KEY,
+      carregador_id INTEGER NOT NULL REFERENCES carregadores(id) ON DELETE CASCADE,
+      inicio TEXT NOT NULL,
+      percentual NUMERIC(6,2) NOT NULL DEFAULT 0,
+      aluguel NUMERIC(12,2) NOT NULL DEFAULT 0,
+      observacao TEXT,
+      UNIQUE (carregador_id, inicio)
+    );
     INSERT INTO configuracoes (chave, valor) VALUES
       ('corte_qtd_vencidas', '2'),
       ('corte_dias_atraso', '30'),

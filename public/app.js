@@ -90,13 +90,15 @@ async function receberDados(m) {
 }
 
 // ---------- Dados ----------
-const estado = { logins: [], carregadores: [], unidades: [], faturas: [], selecionadas: new Set() };
+const estado = { logins: [], carregadores: [], unidades: [], contratos: [], faturas: [], selecionadas: new Set() };
 
 async function carregarTudo() {
-  const [logins, carregadores, unidades, meses] = await Promise.all([
-    api('/logins'), api('/carregadores'), api('/unidades'), api('/meses'),
+  const [logins, carregadores, unidades, meses, contratos] = await Promise.all([
+    api('/logins'), api('/carregadores'), api('/unidades'), api('/meses'), api('/contratos'),
   ]);
-  Object.assign(estado, { logins, carregadores, unidades });
+  Object.assign(estado, { logins, carregadores, unidades, contratos });
+  preencherSelect('#contrato-carregador', carregadores.map((c) => [c.id, c.nome]), 'Carregador…');
+  desenharContratos();
   preencherSelect('#filtro-login', logins.map((l) => [l.id, l.nome]), 'Todos os logins');
   preencherSelect('#filtro-mes', meses.map((m) => [m, mesBR(m)]), 'Todos os meses');
   preencherSelect('#filtro-carregador', carregadores.map((c) => [c.id, c.nome]), 'Todos os carregadores');
@@ -202,6 +204,50 @@ $('#tabela-unidades').addEventListener('change', async (e) => {
   if (!uc) return;
   await api('/unidades/' + uc, { method: 'PUT', body: { carregador_id: e.target.value || null } });
   await carregarTudo();
+});
+
+// ---------- Contratos ----------
+function desenharContratos() {
+  const tb = $('#tabela-contratos');
+  if (!estado.contratos.length) {
+    tb.innerHTML = '<tr><td colspan="6" class="sem-dados">Nenhuma regra cadastrada. Cadastre os carregadores na aba Unidades x Carregador primeiro.</td></tr>';
+    return;
+  }
+  tb.innerHTML = estado.contratos.map((c) => `
+    <tr>
+      <td>${esc(c.carregador_nome)}</td>
+      <td>${esc(mesBR(c.inicio))}</td>
+      <td>${Number(c.percentual) ? esc(Number(c.percentual).toLocaleString('pt-BR')) + '%' : '—'}</td>
+      <td>${Number(c.aluguel) ? esc(real(c.aluguel)) : '—'}</td>
+      <td>${esc(c.observacao || '')}</td>
+      <td><button class="perigo" data-apagar-contrato="${c.id}">Remover</button></td>
+    </tr>`).join('');
+}
+
+$('#form-contrato').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('/contratos', {
+      method: 'POST',
+      body: {
+        carregador_id: $('#contrato-carregador').value,
+        inicio: $('#contrato-inicio').value,
+        percentual: $('#contrato-percentual').value,
+        aluguel: $('#contrato-aluguel').value.replace(/\./g, ''),
+        observacao: $('#contrato-obs').value,
+      },
+    });
+    e.target.reset();
+    await carregarTudo();
+  } catch (err) { alert(err.message); }
+});
+
+$('#tabela-contratos').addEventListener('click', async (e) => {
+  const id = e.target.dataset.apagarContrato;
+  if (id && confirm('Remover esta regra?')) {
+    await api('/contratos/' + id, { method: 'DELETE' });
+    await carregarTudo();
+  }
 });
 
 // ---------- Faturas ----------
