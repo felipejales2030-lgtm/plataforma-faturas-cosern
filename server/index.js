@@ -332,6 +332,16 @@ app.get('/api/alertas', rota(async (req, res) => {
 }));
 
 // ---------- Tupi: estações e recargas ----------
+app.get('/api/tupi/diagnostico', rota(async (req, res) => {
+  const { rows: porEstacao } = await pool.query(`
+    SELECT r.estacao_id, count(*)::int AS qtd, sum(r.valor)::float AS valor, sum(r.kwh)::float AS kwh,
+           EXISTS (SELECT 1 FROM estacoes e WHERE e.id = r.estacao_id) AS existe
+    FROM recargas r GROUP BY r.estacao_id ORDER BY qtd DESC LIMIT 8`);
+  const { rows: amostra } = await pool.query('SELECT id, estacao_id, inicio, kwh, valor, status FROM recargas ORDER BY inicio DESC LIMIT 3');
+  const { rows: est } = await pool.query('SELECT id FROM estacoes LIMIT 3');
+  res.json({ porEstacao, amostra, est });
+}));
+
 app.get('/api/estacoes', rota(async (req, res) => {
   const { rows } = await pool.query(`
     SELECT e.*, c.nome AS carregador_nome,
