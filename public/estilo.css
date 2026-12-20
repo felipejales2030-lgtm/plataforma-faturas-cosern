@@ -82,3 +82,4 @@ tr.editando input { padding: 4px; }
 tr.editando td { white-space: nowrap; }
 tr.editando input.curto { width: 70px; }
 tr.editando input.ed-obs { width: 120px; }
+.aviso-texto { color: #b45309; font-size: 13px; }

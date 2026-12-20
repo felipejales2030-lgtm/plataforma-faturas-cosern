@@ -111,7 +111,10 @@ app.delete('/api/carregadores/:id', rota(async (req, res) => {
 // ---------- Contratos (custo do local) ----------
 app.get('/api/contratos', rota(async (req, res) => {
   const { rows } = await pool.query(`
-    SELECT ct.*, c.nome AS carregador_nome FROM contratos ct
+    SELECT ct.*, c.nome AS carregador_nome,
+           (SELECT COUNT(*)::int FROM unidades u WHERE u.carregador_id = ct.carregador_id AND u.tipo <> 'usina'
+              AND COALESCE(u.situacao, '') !~* 'deslig') AS unidades_cosern
+    FROM contratos ct
     JOIN carregadores c ON c.id = ct.carregador_id
     ORDER BY c.nome, ct.inicio DESC`);
   res.json(rows);
@@ -184,6 +187,25 @@ app.put('/api/unidades/:uc', rota(async (req, res) => {
 }));
 
 // ---------- Faturas ----------
+// Última fatura de cada unidade (ligada) deste login que ainda não teve o PDF baixado.
+app.get('/api/faturas/para-baixar', rota(async (req, res) => {
+  const { rows } = await pool.query(`
+    SELECT DISTINCT ON (f.uc) f.numero, f.uc, f.mes_referencia, f.pdf_baixado_em, u.endereco, u.login_id,
+           l.documento, c.nome AS carregador_nome
+    FROM faturas f
+    JOIN unidades u ON u.uc = f.uc
+    JOIN logins l ON l.id = u.login_id
+    LEFT JOIN carregadores c ON c.id = u.carregador_id
+    WHERE u.login_id = $1 AND COALESCE(u.situacao, '') !~* 'deslig'
+    ORDER BY f.uc, f.mes_referencia DESC NULLS LAST, f.vencimento DESC NULLS LAST`, [req.query.login_id]);
+  res.json(rows.filter((r) => !r.pdf_baixado_em));
+}));
+
+app.post('/api/faturas/:numero/baixada', rota(async (req, res) => {
+  await pool.query('UPDATE faturas SET pdf_baixado_em = now() WHERE numero = $1', [req.params.numero]);
+  res.json({ ok: true });
+}));
+
 app.get('/api/faturas', rota(async (req, res) => {
   const filtros = [];
   const valores = [];

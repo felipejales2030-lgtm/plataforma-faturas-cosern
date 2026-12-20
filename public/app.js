@@ -62,6 +62,7 @@ window.addEventListener('message', (ev) => {
     receberDados(m);
   } else if (m.tipo === 'BAIXOU') {
     log(m.ok ? `PDF baixado: ${m.arquivo}` : `Não consegui baixar ${m.numero}: ${m.erro}`);
+    if (m.ok) api(`/faturas/${encodeURIComponent(m.numero)}/baixada`, { method: 'POST', body: {} }).catch(() => {});
   }
 });
 function verificarExtensao() {
@@ -86,9 +87,26 @@ async function receberDados(m) {
     const r = await api('/sincronizar', { method: 'POST', body: { login_id: m.login_id, unidades: m.unidades, faturas: m.faturas } });
     log(`Pronto! ${r.unidades} unidades e ${r.faturas} faturas atualizadas.`);
     await carregarTudo();
+    await baixarNovas(m.login_id);
   } catch (e) {
     log('Erro ao salvar: ' + e.message);
   }
+}
+
+// Depois de entrar na Cosern, baixa sozinho o PDF da última fatura de cada unidade,
+// só das que ainda não foram baixadas (não repete).
+async function baixarNovas(loginId) {
+  const novas = await api('/faturas/para-baixar?login_id=' + encodeURIComponent(loginId));
+  if (!novas.length) {
+    log('Nenhuma fatura nova para baixar: as últimas já estão baixadas.');
+    return;
+  }
+  log(`Baixando automaticamente ${novas.length} fatura(s) nova(s)…`);
+  enviarExtensao({
+    tipo: 'BAIXAR',
+    login: { id: loginId, documento: novas[0].documento },
+    itens: novas.map((f) => ({ numero: f.numero, uc: f.uc, mes: f.mes_referencia, carregador: f.carregador_nome || '', endereco: f.endereco || '' })),
+  });
 }
 
 // ---------- Dados ----------
@@ -313,7 +331,10 @@ function desenharContratos() {
       <td>${esc(mesBR(c.inicio))}</td>
       <td>${Number(c.percentual) ? esc(Number(c.percentual).toLocaleString('pt-BR')) + '%' : '—'}</td>
       <td>${Number(c.aluguel) ? esc(real(c.aluguel)) : '—'}</td>
-      <td>${Number(c.tarifa_energia) ? 'R$ ' + esc(Number(c.tarifa_energia).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })) + ' por kWh' : '—'}</td>
+      <td>${Number(c.tarifa_energia)
+        ? 'R$ ' + esc(Number(c.tarifa_energia).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })) + ' por kWh'
+        : (c.unidades_cosern ? '<span class="ajuda">Pelas contas da Cosern</span>'
+          : '<span class="aviso-texto">Pelas contas da Cosern, mas nenhuma unidade ligada a este carregador</span>')}</td>
       <td>${esc(c.observacao || '')}</td>
       <td class="acoes-linha">
         <button class="secundario" data-editar-contrato="${c.id}">Alterar</button>
@@ -479,7 +500,7 @@ function linhaFatura(f) {
         <td class="num">${esc(real(f.valor))}</td>
         <td><span class="situacao ${classe}">${esc(texto)}</span></td>
         <td>${esc(f.login_nome)}</td>
-        <td><button class="secundario" data-baixar-uma="${esc(f.numero)}">PDF</button></td>
+        <td><button class="secundario" data-baixar-uma="${esc(f.numero)}" title="${f.pdf_baixado_em ? 'Já baixado; clique para baixar de novo' : 'Baixar PDF'}">${f.pdf_baixado_em ? 'PDF ✓' : 'PDF'}</button></td>
       </tr>`;
 }
 
