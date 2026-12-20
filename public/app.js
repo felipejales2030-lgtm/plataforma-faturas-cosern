@@ -912,8 +912,13 @@ function graficoMeses(meses, totais, mesAtual) {
 function desenharInicio() {
   if (!painel || !estado.alertas) return;
   const meses = painel.meses;
-  const fechado = meses[meses.length - 2] || meses[0];
-  const anterior = meses[meses.length - 3];
+  const sel = $('#inicio-mes');
+  const escolhido = sel.value;
+  sel.innerHTML = [...meses].reverse().map((m) => `<option value="${m}">${mesBR(m)}${m === painel.mes_atual ? ' (até hoje)' : ''}</option>`).join('');
+  const padrao = meses[meses.length - 2] || meses[0];
+  const fechado = escolhido && meses.includes(escolhido) ? escolhido : padrao;
+  sel.value = fechado;
+  const anterior = meses[meses.indexOf(fechado) - 1];
   const t = painel.totais[fechado] || {};
   const tAnt = painel.totais[anterior] || {};
   const tAtual = painel.totais[painel.mes_atual] || {};
@@ -923,7 +928,10 @@ function desenharInicio() {
   const recargasAnt = painel.carregadores.reduce((s, c) => s + ((c.meses[anterior] || {}).recargas || 0), 0);
 
   $('#inicio-titulo').textContent = `Resultado de ${mesBR(fechado)}`;
-  $('#inicio-subtitulo').innerHTML = `${t.provisorio ? '<span class="situacao provisorio">Provisório</span> ainda faltam contas da Cosern' : '<span class="situacao fechado">Fechado</span>'} · mês atual (${mesBR(painel.mes_atual)}) até hoje: receita ${esc(real(tAtual.receita || 0))}`;
+  const ehAtual = fechado === painel.mes_atual;
+  $('#inicio-subtitulo').innerHTML = ehAtual
+    ? '<span class="situacao provisorio">Mês em andamento</span> valores até hoje; a energia ainda é estimada'
+    : `${t.provisorio ? '<span class="situacao provisorio">Provisório</span> ainda faltam contas da Cosern' : '<span class="situacao fechado">Fechado</span>'} · mês atual (${mesBR(painel.mes_atual)}) até hoje: receita ${esc(real(tAtual.receita || 0))}`;
   $('#inicio-kpis').innerHTML = [
     ['Receita bruta', real(t.receita), variacao(t.receita, tAnt.receita), ''],
     ['Lucro', real(t.lucro), variacao(t.lucro, tAnt.lucro), 'destaque'],
@@ -982,6 +990,7 @@ function desenharInicio() {
     <div><span class="rotulo">Carregadores</span><b>${painel.carregadores.length}</b><span class="ajuda">${estado.unidades.length} unidades da Cosern</span></div>`;
 }
 
+$('#inicio-mes').addEventListener('change', desenharInicio);
 $('#aba-inicio').addEventListener('click', (e) => {
   const b = e.target.closest('[data-ir]');
   if (b) document.querySelector(`nav button[data-aba="${b.dataset.ir}"]`).click();

@@ -336,3 +336,5 @@ h3.sub { font-size: 13px; color: var(--apagado); margin: 18px 0 0; font-weight: 
 .dados-status b { color: var(--tinta); font-size: 15px; }
 @media (max-width: 1100px) { .kpis-grandes { grid-template-columns: repeat(3, 1fr); } .inicio-grade { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .kpis-grandes { grid-template-columns: 1fr 1fr; } .inicio-topo { flex-direction: column; align-items: flex-start; } }
+.inicio-controles { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.inicio-controles label { color: var(--apagado); font-weight: 600; font-size: 13px; }
