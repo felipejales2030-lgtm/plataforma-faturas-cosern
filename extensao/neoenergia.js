@@ -119,6 +119,13 @@ async function sincronizar(sessao) {
     await esperar(400);
   }
 
+  // Guarda as faturas como vieram do site, para montar o pedido do PDF igual ao site faz.
+  const { faturasBrutas = {} } = await chrome.storage.local.get('faturasBrutas');
+  for (const [uc, lista] of Object.entries(faturas)) {
+    for (const f of lista) if (f.numeroFatura) faturasBrutas[String(f.numeroFatura)] = { ...f, uc_codigo: uc };
+  }
+  await chrome.storage.local.set({ faturasBrutas });
+
   enviar({ tipo: 'DADOS', unidades, faturas });
   await enviar({ tipo: 'FASE', fase: 'pronto' });
   tarefa.fase = 'pronto';
@@ -126,14 +133,43 @@ async function sincronizar(sessao) {
 }
 
 // ---------- PDF ----------
+// O "modelo" é aprendido quando você clica em Baixar/Visualizar uma fatura no próprio site:
+// quais parâmetros são fixos e quais mudam conforme a fatura (e de qual campo da fatura vêm).
 async function modeloPdf() {
-  const { modeloPdf } = await chrome.storage.local.get('modeloPdf');
-  return modeloPdf || null;
+  const { modeloPdf: m } = await chrome.storage.local.get('modeloPdf');
+  return m && m.versao === 2 ? m : null;
+}
+
+const PARAM_SESSAO = ['protocolo', 'documento', 'documentoSolicitante', 'documentoCliente'];
+
+async function aprenderModelo({ id, parametros }) {
+  const { faturasBrutas = {} } = await chrome.storage.local.get('faturasBrutas');
+  const lista = Object.values(faturasBrutas);
+  const igual = (a, b) => a != null && b != null && String(a) !== '' && String(a) === String(b);
+  // Qual fatura foi clicada e qual campo dela vai no endereço
+  let fatura = null;
+  let campoId = null;
+  for (const f of lista) {
+    const campo = Object.keys(f).find((k) => igual(f[k], id));
+    if (campo) { fatura = f; campoId = campo; break; }
+  }
+  const fixos = {};
+  const porCampo = {};
+  for (const [k, v] of Object.entries(parametros)) {
+    if (PARAM_SESSAO.includes(k)) continue;
+    const campo = fatura && Object.keys(fatura).find((c) => igual(fatura[c], v) && String(v).length > 3);
+    if (campo) porCampo[k] = campo;
+    else fixos[k] = v;
+  }
+  const sessao = PARAM_SESSAO.filter((k) => k in parametros);
+  await chrome.storage.local.set({ modeloPdf: { versao: 2, campoId: campoId || 'numeroFatura', fixos, porCampo, sessao } });
+  status('Aprendi como o site da Cosern baixa o PDF. Vou tentar de novo as faturas que faltam.');
+  enviar({ tipo: 'APRENDEU' });
 }
 
 window.addEventListener('message', (ev) => {
   if (ev.source === window && ev.data && ev.data.origem === 'cosern-espiao' && ev.data.tipo === 'MODELO_PDF') {
-    chrome.storage.local.set({ modeloPdf: ev.data.parametros });
+    aprenderModelo(ev.data).catch((e) => console.warn('[Faturas Cosern]', e));
   }
 });
 
@@ -151,15 +187,22 @@ async function baixarPdf(item) {
   const sessao = tokenAtual();
   if (!sessao) return { ok: false, erro: 'o login na Cosern expirou. Aperte "Entrar e atualizar" de novo.' };
   const { token, documento } = sessao;
-  const modelo = (await modeloPdf()) || {
-    tipificacao: '1031602', usuario: 'WSO2_CONEXAO', canalSolicitante: 'AGR', motivo: '10',
-    distribuidora: DISTRIBUIDORA, regiao: 'NE', tipoPerfil: '1', byPassActiv: 'X',
-  };
-  const parametros = {
-    ...modelo, codigo: item.uc, protocolo: protocolo(), documento, documentoSolicitante: documento,
-  };
+  const modelo = await modeloPdf();
+  if (!modelo) {
+    return {
+      ok: false, semModelo: true,
+      erro: 'a extensão ainda não sabe como o site entrega o PDF. No site da Cosern, abra qualquer fatura e clique em BAIXAR uma vez (mesmo que dê erro). Depois disso eu tento de novo sozinho.',
+    };
+  }
+  const { faturasBrutas = {} } = await chrome.storage.local.get('faturasBrutas');
+  const bruta = faturasBrutas[String(item.numero)] || {};
+  const parametros = { ...modelo.fixos, codigo: item.uc };
+  for (const [k, campo] of Object.entries(modelo.porCampo)) if (bruta[campo] != null) parametros[k] = bruta[campo];
+  const valoresSessao = { protocolo: protocolo(), documento, documentoSolicitante: documento, documentoCliente: documento };
+  for (const k of modelo.sessao) parametros[k] = valoresSessao[k];
+  const id = bruta[modelo.campoId] || item.numero;
   try {
-    const r = await chamar(`/multilogin/2.0.0/servicos/faturas/${encodeURIComponent(item.numero)}/pdf`, parametros, token);
+    const r = await chamar(`/multilogin/2.0.0/servicos/faturas/${encodeURIComponent(id)}/pdf`, parametros, token);
     const tipo = r.headers.get('content-type') || '';
     let base64;
     if (tipo.includes('pdf')) {
@@ -173,8 +216,9 @@ async function baixarPdf(item) {
     if (!base64) throw new Error('o site não devolveu o PDF');
     return { ok: true, base64 };
   } catch (e) {
-    const dica = (await modeloPdf()) ? '' : ' Dica: abra uma fatura no site da Cosern e clique em Download uma vez, para a extensão aprender o jeito certo.';
-    return { ok: false, erro: e.message + '.' + dica };
+    // Com o jeito certo já aprendido, erro do site = fatura indisponível no canal digital
+    const indisponivel = /respondeu 5\d\d|não devolveu/.test(e.message);
+    return { ok: false, indisponivel, erro: 'a Cosern não liberou o PDF desta fatura (' + e.message + ')' };
   }
 }
 

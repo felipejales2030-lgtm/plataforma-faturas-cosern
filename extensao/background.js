@@ -76,7 +76,11 @@ chrome.runtime.onMessage.addListener((msg, sender, responder) => {
           resposta = { ok: false, erro: 'a aba da Cosern não respondeu (recarregue e entre de novo)' };
         }
         if (!resposta || !resposta.ok) {
-          avisarPlataforma(plataformaTabId, { tipo: 'BAIXOU', ok: false, numero: item.numero, erro: resposta ? resposta.erro : 'sem resposta' });
+          avisarPlataforma(plataformaTabId, {
+            tipo: 'BAIXOU', ok: false, numero: item.numero, uc: item.uc, mes: item.mes,
+            indisponivel: !!(resposta && resposta.indisponivel), erro: resposta ? resposta.erro : 'sem resposta',
+          });
+          if (resposta && resposta.semModelo) break; // a mesma mensagem valeria para todas
           continue;
         }
         const pasta = limparNome(item.carregador || 'Sem_carregador');
@@ -123,7 +127,7 @@ chrome.runtime.onMessage.addListener((msg, sender, responder) => {
         responder(true);
         return;
       }
-      if (msg.tipo === 'STATUS' || msg.tipo === 'DADOS') {
+      if (msg.tipo === 'STATUS' || msg.tipo === 'DADOS' || msg.tipo === 'APRENDEU') {
         avisarPlataforma(tarefa.plataformaTabId, { ...msg, login_id: tarefa.login.id });
         if (msg.tipo === 'DADOS') {
           // volta para a plataforma

@@ -1,14 +1,26 @@
-// Roda dentro da página da Neoenergia. Quando você baixa um PDF pelo próprio site,
-// anota quais parâmetros o site usou, para a extensão repetir igual depois.
+// Roda dentro da página da Neoenergia. Quando você baixa ou visualiza um PDF pelo próprio site,
+// anota o endereço e os parâmetros que o site usou, para a extensão repetir igual depois.
 (() => {
-  const original = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function (metodo, url) {
+  function anotar(url) {
     try {
-      const u = new URL(url, location.href);
-      if (/\/servicos\/faturas\/[^/]+\/pdf$/.test(u.pathname)) {
-        window.postMessage({ origem: 'cosern-espiao', tipo: 'MODELO_PDF', parametros: Object.fromEntries(u.searchParams) }, location.origin);
+      const u = new URL(String(url), location.href);
+      const m = u.pathname.match(/\/servicos\/faturas\/([^/]+)\/pdf$/);
+      if (m) {
+        window.postMessage({
+          origem: 'cosern-espiao', tipo: 'MODELO_PDF',
+          caminho: u.pathname, id: decodeURIComponent(m[1]), parametros: Object.fromEntries(u.searchParams),
+        }, location.origin);
       }
     } catch (e) { /* ignora */ }
-    return original.apply(this, arguments);
+  }
+  const abrir = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (metodo, url) {
+    anotar(url);
+    return abrir.apply(this, arguments);
+  };
+  const buscar = window.fetch;
+  window.fetch = function (entrada) {
+    anotar(entrada && entrada.url ? entrada.url : entrada);
+    return buscar.apply(this, arguments);
   };
 })();

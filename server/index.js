@@ -190,7 +190,7 @@ app.put('/api/unidades/:uc', rota(async (req, res) => {
 // Última fatura de cada unidade (ligada) deste login que ainda não teve o PDF baixado.
 app.get('/api/faturas/para-baixar', rota(async (req, res) => {
   const { rows } = await pool.query(`
-    SELECT DISTINCT ON (f.uc) f.numero, f.uc, f.mes_referencia, f.pdf_baixado_em, u.endereco, u.login_id,
+    SELECT DISTINCT ON (f.uc) f.numero, f.uc, f.mes_referencia, f.pdf_baixado_em, f.pdf_indisponivel_em, u.endereco, u.login_id,
            l.documento, c.nome AS carregador_nome
     FROM faturas f
     JOIN unidades u ON u.uc = f.uc
@@ -198,11 +198,18 @@ app.get('/api/faturas/para-baixar', rota(async (req, res) => {
     LEFT JOIN carregadores c ON c.id = u.carregador_id
     WHERE u.login_id = $1 AND COALESCE(u.situacao, '') !~* 'deslig'
     ORDER BY f.uc, f.mes_referencia DESC NULLS LAST, f.vencimento DESC NULLS LAST`, [req.query.login_id]);
-  res.json(rows.filter((r) => !r.pdf_baixado_em));
+  res.json(rows.filter((r) => !r.pdf_baixado_em && !r.pdf_indisponivel_em));
 }));
 
 app.post('/api/faturas/:numero/baixada', rota(async (req, res) => {
-  await pool.query('UPDATE faturas SET pdf_baixado_em = now() WHERE numero = $1', [req.params.numero]);
+  await pool.query('UPDATE faturas SET pdf_baixado_em = now(), pdf_indisponivel_em = NULL WHERE numero = $1', [req.params.numero]);
+  res.json({ ok: true });
+}));
+
+// A Cosern não libera o PDF desta fatura no site ("Fatura indisponível no canal digital"):
+// marca para o download automático não tentar de novo toda vez.
+app.post('/api/faturas/:numero/indisponivel', rota(async (req, res) => {
+  await pool.query('UPDATE faturas SET pdf_indisponivel_em = now() WHERE numero = $1', [req.params.numero]);
   res.json({ ok: true });
 }));
 

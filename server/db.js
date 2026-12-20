@@ -52,6 +52,7 @@ async function migrate() {
     ALTER TABLE faturas ADD COLUMN IF NOT EXISTS periodo_inicio DATE;
     ALTER TABLE faturas ADD COLUMN IF NOT EXISTS periodo_fim DATE;
     ALTER TABLE faturas ADD COLUMN IF NOT EXISTS pdf_baixado_em TIMESTAMPTZ;
+    ALTER TABLE faturas ADD COLUMN IF NOT EXISTS pdf_indisponivel_em TIMESTAMPTZ;
     CREATE TABLE IF NOT EXISTS contratos (
       id SERIAL PRIMARY KEY,
       carregador_id INTEGER NOT NULL REFERENCES carregadores(id) ON DELETE CASCADE,

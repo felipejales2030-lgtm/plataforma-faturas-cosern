@@ -45,6 +45,7 @@ function mostrarTela(qual) {
 
 // ---------- Ponte com a extensão do Chrome ----------
 let extensaoOk = false;
+let recarregarFaturasDepois = null;
 function enviarExtensao(msg) {
   window.postMessage({ origem: 'cosern-plataforma', ...msg }, location.origin);
 }
@@ -61,8 +62,14 @@ window.addEventListener('message', (ev) => {
   } else if (m.tipo === 'DADOS') {
     receberDados(m);
   } else if (m.tipo === 'BAIXOU') {
-    log(m.ok ? `PDF baixado: ${m.arquivo}` : `Não consegui baixar ${m.numero}: ${m.erro}`);
+    const qual = m.uc ? `UC ${formatarUc({ uc: m.uc })}${m.mes ? ' ' + mesBR(m.mes) : ''}` : m.numero;
+    log(m.ok ? `PDF baixado: ${m.arquivo}` : `Não baixei ${qual}: ${m.erro}`);
     if (m.ok) api(`/faturas/${encodeURIComponent(m.numero)}/baixada`, { method: 'POST', body: {} }).catch(() => {});
+    if (!m.ok && m.indisponivel) api(`/faturas/${encodeURIComponent(m.numero)}/indisponivel`, { method: 'POST', body: {} }).catch(() => {});
+    clearTimeout(recarregarFaturasDepois);
+    recarregarFaturasDepois = setTimeout(() => carregarFaturas().catch(() => {}), 3000);
+  } else if (m.tipo === 'APRENDEU') {
+    if (m.login_id) baixarNovas(m.login_id).catch((e) => log('Erro: ' + e.message));
   }
 });
 function verificarExtensao() {
@@ -500,7 +507,7 @@ function linhaFatura(f) {
         <td class="num">${esc(real(f.valor))}</td>
         <td><span class="situacao ${classe}">${esc(texto)}</span></td>
         <td>${esc(f.login_nome)}</td>
-        <td><button class="secundario" data-baixar-uma="${esc(f.numero)}" title="${f.pdf_baixado_em ? 'Já baixado; clique para baixar de novo' : 'Baixar PDF'}">${f.pdf_baixado_em ? 'PDF ✓' : 'PDF'}</button></td>
+        <td><button class="secundario" data-baixar-uma="${esc(f.numero)}" title="${f.pdf_baixado_em ? 'Já baixado; clique para baixar de novo' : f.pdf_indisponivel_em ? 'A Cosern não libera o PDF desta fatura no site. Clique para tentar de novo' : 'Baixar PDF'}">${f.pdf_baixado_em ? 'PDF ✓' : 'PDF'}</button>${f.pdf_indisponivel_em && !f.pdf_baixado_em ? '<br><span class="ajuda">indisponível na Cosern</span>' : ''}</td>
       </tr>`;
 }
 
