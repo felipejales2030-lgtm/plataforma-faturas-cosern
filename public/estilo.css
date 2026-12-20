@@ -75,3 +75,10 @@ tr.grupo td { background: #eef5f1; font-weight: 700; color: #1d2a24; padding-top
 .usina h3 { margin: 0 0 8px; font-size: 15px; }
 .linha-rateio { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
 .linha-rateio select { max-width: 380px; }
+td.acoes-linha { white-space: nowrap; }
+td.acoes-linha button { padding: 4px 8px; font-size: 13px; }
+tr.editando td { background: #fffbe6; }
+tr.editando input { padding: 4px; }
+tr.editando td { white-space: nowrap; }
+tr.editando input.curto { width: 70px; }
+tr.editando input.ed-obs { width: 120px; }

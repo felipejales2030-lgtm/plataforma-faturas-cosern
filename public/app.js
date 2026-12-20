@@ -100,7 +100,6 @@ async function carregarTudo() {
   ]);
   Object.assign(estado, { logins, carregadores, unidades, contratos, rateios });
   desenharUsinas();
-  preencherSelect('#contrato-carregador', carregadores.map((c) => [c.id, c.nome]), 'Carregador…');
   desenharContratos();
   preencherSelect('#filtro-login', logins.map((l) => [l.id, l.nome]), 'Todos os logins');
   preencherSelect('#filtro-mes', meses.map((m) => [m, mesBR(m)]), 'Todos os meses');
@@ -280,13 +279,35 @@ $('#form-taxa-tupi').addEventListener('submit', async (e) => {
   await carregarPainel();
 });
 
+const numBR = (v, max = 2) => Number(v) ? Number(v).toLocaleString('pt-BR', { maximumFractionDigits: max }) : '';
+let contratoEditando = null;
+
 function desenharContratos() {
+  // Só aparecem no seletor os carregadores que ainda não têm regra.
+  const comRegra = new Set(estado.contratos.map((c) => String(c.carregador_id)));
+  const semRegra = estado.carregadores.filter((c) => !comRegra.has(String(c.id)));
+  preencherSelect('#contrato-carregador', semRegra.map((c) => [c.id, c.nome]),
+    semRegra.length ? `Carregador sem regra (${semRegra.length})…` : 'Todos os carregadores já têm regra');
+
   const tb = $('#tabela-contratos');
   if (!estado.contratos.length) {
     tb.innerHTML = '<tr><td colspan="7" class="sem-dados">Nenhuma regra cadastrada ainda.</td></tr>';
     return;
   }
-  tb.innerHTML = estado.contratos.map((c) => `
+  tb.innerHTML = estado.contratos.map((c) => {
+    if (String(c.id) === String(contratoEditando)) {
+      return `
+    <tr class="editando" data-id="${c.id}">
+      <td><b>${esc(c.carregador_nome)}</b></td>
+      <td><input type="month" class="ed-inicio" value="${esc(c.inicio)}"></td>
+      <td><input type="text" class="ed-percentual curto" inputmode="decimal" value="${esc(numBR(c.percentual, 4))}" placeholder="0"> %</td>
+      <td>R$ <input type="text" class="ed-aluguel curto" inputmode="decimal" value="${esc(numBR(c.aluguel))}" placeholder="0,00"></td>
+      <td>R$ <input type="text" class="ed-tarifa curto" inputmode="decimal" value="${esc(numBR(c.tarifa_energia, 4))}" placeholder="0,00"> /kWh</td>
+      <td><input type="text" class="ed-obs" value="${esc(c.observacao || '')}"></td>
+      <td class="acoes-linha"><button data-salvar-contrato="${c.id}">Salvar</button> <button class="secundario" data-cancelar-contrato="1">Cancelar</button></td>
+    </tr>`;
+    }
+    return `
     <tr>
       <td>${esc(c.carregador_nome)}</td>
       <td>${esc(mesBR(c.inicio))}</td>
@@ -294,8 +315,13 @@ function desenharContratos() {
       <td>${Number(c.aluguel) ? esc(real(c.aluguel)) : '—'}</td>
       <td>${Number(c.tarifa_energia) ? 'R$ ' + esc(Number(c.tarifa_energia).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })) + ' por kWh' : '—'}</td>
       <td>${esc(c.observacao || '')}</td>
-      <td><button class="perigo" data-apagar-contrato="${c.id}">Remover</button></td>
-    </tr>`).join('');
+      <td class="acoes-linha">
+        <button class="secundario" data-editar-contrato="${c.id}">Alterar</button>
+        <button class="secundario" data-novo-acordo="${c.carregador_id}" title="O acordo mudou: cria uma regra nova a partir de outro mês e mantém esta para os meses anteriores">Novo acordo</button>
+        <button class="perigo" data-apagar-contrato="${c.id}">Remover</button>
+      </td>
+    </tr>`;
+  }).join('');
 }
 
 $('#form-contrato').addEventListener('submit', async (e) => {
@@ -318,11 +344,43 @@ $('#form-contrato').addEventListener('submit', async (e) => {
 });
 
 $('#tabela-contratos').addEventListener('click', async (e) => {
-  const id = e.target.dataset.apagarContrato;
-  if (id && confirm('Remover esta regra?')) {
-    await api('/contratos/' + id, { method: 'DELETE' });
-    await carregarTudo();
-  }
+  const d = e.target.dataset;
+  try {
+    if (d.editarContrato) {
+      contratoEditando = d.editarContrato;
+      desenharContratos();
+    } else if (d.cancelarContrato) {
+      contratoEditando = null;
+      desenharContratos();
+    } else if (d.salvarContrato) {
+      const tr = e.target.closest('tr');
+      await api('/contratos/' + d.salvarContrato, {
+        method: 'PUT',
+        body: {
+          inicio: tr.querySelector('.ed-inicio').value,
+          percentual: tr.querySelector('.ed-percentual').value,
+          aluguel: tr.querySelector('.ed-aluguel').value,
+          tarifa_energia: tr.querySelector('.ed-tarifa').value,
+          observacao: tr.querySelector('.ed-obs').value,
+        },
+      });
+      contratoEditando = null;
+      await carregarTudo();
+    } else if (d.novoAcordo) {
+      // Mostra o carregador no seletor só para esta nova regra.
+      const c = estado.carregadores.find((x) => String(x.id) === d.novoAcordo);
+      const sel = $('#contrato-carregador');
+      if (c && ![...sel.options].some((o) => o.value === d.novoAcordo)) {
+        sel.insertAdjacentHTML('beforeend', `<option value="${esc(c.id)}">${esc(c.nome)} (novo acordo)</option>`);
+      }
+      sel.value = d.novoAcordo;
+      $('#contrato-inicio').focus();
+      sel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else if (d.apagarContrato && confirm('Remover esta regra?')) {
+      await api('/contratos/' + d.apagarContrato, { method: 'DELETE' });
+      await carregarTudo();
+    }
+  } catch (err) { alert(err.message); }
 });
 
 // ---------- Faturas ----------

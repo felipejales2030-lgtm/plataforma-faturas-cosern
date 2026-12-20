@@ -138,6 +138,29 @@ app.post('/api/contratos', rota(async (req, res) => {
   res.json(rows[0]);
 }));
 
+app.put('/api/contratos/:id', rota(async (req, res) => {
+  const inicio = String(req.body.inicio || '').slice(0, 7);
+  const num = (v) => Math.max(0, Number(String(v || 0).replace(/\./g, '').replace(',', '.')) || 0);
+  const percentual = Math.max(0, Number(String(req.body.percentual || 0).replace(',', '.')) || 0);
+  const aluguel = num(req.body.aluguel);
+  const tarifa = Math.max(0, Number(String(req.body.tarifa_energia || 0).replace(',', '.')) || 0);
+  if (!/^\d{4}-\d{2}$/.test(inicio)) return res.status(400).json({ erro: 'Escolha o mês de início.' });
+  if (!percentual && !aluguel && !tarifa) {
+    return res.status(400).json({ erro: 'Informe a % sobre as recargas, o aluguel fixo e/ou a tarifa de energia paga ao local.' });
+  }
+  try {
+    const { rows } = await pool.query(
+      `UPDATE contratos SET inicio = $2, percentual = $3, aluguel = $4, tarifa_energia = $5, observacao = $6 WHERE id = $1 RETURNING *`,
+      [req.params.id, inicio, percentual, aluguel, tarifa, String(req.body.observacao || '').trim() || null]
+    );
+    if (!rows.length) return res.status(404).json({ erro: 'Regra não encontrada.' });
+    res.json(rows[0]);
+  } catch (err) {
+    if (err.code === '23505') return res.status(400).json({ erro: 'Este carregador já tem outra regra começando nesse mês.' });
+    throw err;
+  }
+}));
+
 app.delete('/api/contratos/:id', rota(async (req, res) => {
   await pool.query('DELETE FROM contratos WHERE id = $1', [req.params.id]);
   res.json({ ok: true });
