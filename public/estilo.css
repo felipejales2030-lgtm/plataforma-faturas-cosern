@@ -88,3 +88,6 @@ tr.editando input.ed-obs { width: 120px; }
 #protocolo-faturas { margin: 10px 0; }
 tr.apagado td { opacity: .55; }
 .botao-link { display: inline-block; background: #00873e; color: #fff; padding: 5px 10px; border-radius: 6px; text-decoration: none; font-size: 13px; font-weight: 600; }
+.usuario-atual { color: #fff; font-weight: 600; margin-left: auto; margin-right: 8px; }
+#form-primeiro { max-width: 440px; }
+#novo-admin { width: auto; flex: none; }

@@ -17,39 +17,137 @@ if (!SENHA) {
 }
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '20mb' }));
 app.use(cookieParser(SEGREDO));
 
-// ---------- Acesso ----------
-function senhaConfere(tentativa) {
+// ---------- Acesso: usuários e senhas ----------
+const COOKIE = {
+  signed: true,
+  httpOnly: true,
+  sameSite: 'lax',
+  secure: process.env.NODE_ENV === 'production',
+  maxAge: 1000 * 60 * 60 * 24 * 30,
+};
+
+function senhaDaPlataformaConfere(tentativa) {
   const a = crypto.createHash('sha256').update(String(tentativa || '')).digest();
   const b = crypto.createHash('sha256').update(SENHA).digest();
   return crypto.timingSafeEqual(a, b);
 }
 
-app.post('/api/entrar', (req, res) => {
-  if (!senhaConfere(req.body && req.body.senha)) {
-    return res.status(401).json({ erro: 'Senha incorreta' });
+// Senhas guardadas só como "scrypt$sal$hash" (nunca a senha em si)
+function gerarHash(senha) {
+  const sal = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(String(senha), sal, 64);
+  return `scrypt$${sal.toString('hex')}$${hash.toString('hex')}`;
+}
+function hashConfere(senha, guardado) {
+  const [tipo, salHex, hashHex] = String(guardado || '').split('$');
+  if (tipo !== 'scrypt' || !salHex || !hashHex) return false;
+  const esperado = Buffer.from(hashHex, 'hex');
+  const calculado = crypto.scryptSync(String(senha || ''), Buffer.from(salHex, 'hex'), esperado.length);
+  return crypto.timingSafeEqual(esperado, calculado);
+}
+const HASH_FALSO = gerarHash(crypto.randomBytes(8).toString('hex'));
+
+const normalizarUsuario = (u) => String(u || '').trim().toLowerCase();
+function validarNovaSenha(senha) {
+  if (String(senha || '').length < 8) return 'A senha precisa ter pelo menos 8 caracteres.';
+  return null;
+}
+const USUARIO_VALIDO = /^[a-z0-9._-]{3,40}$/;
+
+// Limite de tentativas: 10 erros seguidos bloqueiam por 15 minutos (por IP e por usuário)
+const tentativas = new Map();
+function bloqueado(chave) {
+  const t = tentativas.get(chave);
+  return !!(t && t.ate && t.ate > Date.now());
+}
+function registrarErro(chave) {
+  const t = tentativas.get(chave) || { qtd: 0 };
+  t.qtd += 1;
+  if (t.qtd >= 10) { t.ate = Date.now() + 15 * 60 * 1000; t.qtd = 0; }
+  tentativas.set(chave, t);
+}
+
+function abrirSessao(res, u) {
+  res.cookie('sessao', `u:${u.id}:${u.senha_versao}`, COOKIE);
+}
+
+const rotaPublica = (fn) => (req, res) => fn(req, res).catch((e) => { console.error(e); res.status(500).json({ erro: e.message }); });
+
+app.get('/api/acesso', rotaPublica(async (req, res) => {
+  const { rows: [r] } = await pool.query('SELECT count(*)::int AS qtd FROM usuarios');
+  res.json({ primeiro_acesso: r.qtd === 0 });
+}));
+
+// Primeiro acesso: só funciona enquanto não existe nenhum usuário, e pede a senha atual da plataforma
+app.post('/api/primeiro-acesso', rotaPublica(async (req, res) => {
+  const ip = 'ip:' + req.ip;
+  if (bloqueado(ip)) return res.status(429).json({ erro: 'Muitas tentativas. Espere 15 minutos.' });
+  const { rows: [r] } = await pool.query('SELECT count(*)::int AS qtd FROM usuarios');
+  if (r.qtd > 0) return res.status(400).json({ erro: 'O primeiro acesso já foi feito. Entre com seu usuário.' });
+  const b = req.body || {};
+  if (!senhaDaPlataformaConfere(b.senha_plataforma)) {
+    registrarErro(ip);
+    return res.status(401).json({ erro: 'A senha atual da plataforma não confere.' });
   }
-  res.cookie('sessao', 'ok', {
-    signed: true,
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    maxAge: 1000 * 60 * 60 * 24 * 30,
-  });
+  const usuario = normalizarUsuario(b.usuario);
+  const nome = String(b.nome || '').trim();
+  if (!nome || !USUARIO_VALIDO.test(usuario)) {
+    return res.status(400).json({ erro: 'Informe seu nome e um usuário com 3 a 40 letras, números, ponto ou traço (sem espaço).' });
+  }
+  const erroSenha = validarNovaSenha(b.senha);
+  if (erroSenha) return res.status(400).json({ erro: erroSenha });
+  const { rows: [u] } = await pool.query(
+    'INSERT INTO usuarios (nome, usuario, senha_hash, admin, ultimo_acesso) VALUES ($1, $2, $3, true, now()) RETURNING *',
+    [nome, usuario, gerarHash(b.senha)]);
+  abrirSessao(res, u);
   res.json({ ok: true });
-});
+}));
+
+app.post('/api/entrar', rotaPublica(async (req, res) => {
+  const b = req.body || {};
+  const usuario = normalizarUsuario(b.usuario);
+  const ip = 'ip:' + req.ip;
+  if (bloqueado(ip) || bloqueado('u:' + usuario)) return res.status(429).json({ erro: 'Muitas tentativas erradas. Espere 15 minutos.' });
+  const { rows: [u] } = await pool.query('SELECT * FROM usuarios WHERE usuario = $1', [usuario]);
+  const confere = hashConfere(b.senha, u ? u.senha_hash : HASH_FALSO);
+  if (!u || !confere || !u.ativo) {
+    registrarErro(ip);
+    registrarErro('u:' + usuario);
+    return res.status(401).json({ erro: u && confere && !u.ativo ? 'Este usuário está desativado.' : 'Usuário ou senha incorretos.' });
+  }
+  tentativas.delete(ip);
+  tentativas.delete('u:' + usuario);
+  await pool.query('UPDATE usuarios SET ultimo_acesso = now() WHERE id = $1', [u.id]);
+  abrirSessao(res, u);
+  res.json({ ok: true });
+}));
 
 app.post('/api/sair', (req, res) => {
   res.clearCookie('sessao');
   res.json({ ok: true });
 });
 
+// Toda rota /api daqui para baixo exige um usuário ativo
 app.use('/api', (req, res, next) => {
-  if (req.signedCookies.sessao === 'ok') return next();
-  res.status(401).json({ erro: 'Entre com a senha da plataforma' });
+  const m = /^u:(\d+):(\d+)$/.exec(req.signedCookies.sessao || '');
+  if (!m) return res.status(401).json({ erro: 'Entre com seu usuário e senha' });
+  pool.query('SELECT id, nome, usuario, admin, ativo, senha_versao FROM usuarios WHERE id = $1', [m[1]])
+    .then(({ rows: [u] }) => {
+      if (!u || !u.ativo || String(u.senha_versao) !== m[2]) {
+        res.clearCookie('sessao');
+        return res.status(401).json({ erro: 'Entre com seu usuário e senha' });
+      }
+      req.usuario = u;
+      next();
+    })
+    .catch((e) => res.status(500).json({ erro: e.message }));
 });
+
+const soAdmin = (req, res, next) => (req.usuario.admin ? next() : res.status(403).json({ erro: 'Só administradores podem fazer isso.' }));
 
 const rota = (fn) => (req, res) =>
   fn(req, res).catch((e) => {
@@ -58,6 +156,75 @@ const rota = (fn) => (req, res) =>
   });
 
 const soDigitos = (s) => String(s || '').replace(/\D/g, '');
+
+// ---------- Usuários ----------
+app.get('/api/eu', (req, res) => {
+  const { id, nome, usuario, admin } = req.usuario;
+  res.json({ id, nome, usuario, admin });
+});
+
+app.put('/api/eu/senha', rota(async (req, res) => {
+  const b = req.body || {};
+  const { rows: [u] } = await pool.query('SELECT * FROM usuarios WHERE id = $1', [req.usuario.id]);
+  if (!hashConfere(b.atual, u.senha_hash)) return res.status(400).json({ erro: 'A senha atual não confere.' });
+  const erro = validarNovaSenha(b.nova);
+  if (erro) return res.status(400).json({ erro });
+  const { rows: [novo] } = await pool.query(
+    'UPDATE usuarios SET senha_hash = $2, senha_versao = senha_versao + 1 WHERE id = $1 RETURNING *', [u.id, gerarHash(b.nova)]);
+  abrirSessao(res, novo); // continua entrado aqui; sessões antigas em outros aparelhos saem
+  res.json({ ok: true });
+}));
+
+app.get('/api/usuarios', soAdmin, rota(async (req, res) => {
+  const { rows } = await pool.query('SELECT id, nome, usuario, admin, ativo, ultimo_acesso, criado_em FROM usuarios ORDER BY nome');
+  res.json(rows);
+}));
+
+app.post('/api/usuarios', soAdmin, rota(async (req, res) => {
+  const b = req.body || {};
+  const usuario = normalizarUsuario(b.usuario);
+  const nome = String(b.nome || '').trim();
+  if (!nome || !USUARIO_VALIDO.test(usuario)) {
+    return res.status(400).json({ erro: 'Informe o nome e um usuário com 3 a 40 letras, números, ponto ou traço (sem espaço).' });
+  }
+  const erro = validarNovaSenha(b.senha);
+  if (erro) return res.status(400).json({ erro });
+  try {
+    await pool.query('INSERT INTO usuarios (nome, usuario, senha_hash, admin) VALUES ($1, $2, $3, $4)',
+      [nome, usuario, gerarHash(b.senha), !!b.admin]);
+  } catch (e) {
+    if (e.code === '23505') return res.status(400).json({ erro: 'Já existe alguém com esse usuário.' });
+    throw e;
+  }
+  res.json({ ok: true });
+}));
+
+app.put('/api/usuarios/:id', soAdmin, rota(async (req, res) => {
+  const id = Number(req.params.id);
+  const b = req.body || {};
+  if (b.senha !== undefined) {
+    const erro = validarNovaSenha(b.senha);
+    if (erro) return res.status(400).json({ erro });
+    await pool.query('UPDATE usuarios SET senha_hash = $2, senha_versao = senha_versao + 1 WHERE id = $1', [id, gerarHash(b.senha)]);
+    return res.json({ ok: true });
+  }
+  if ((b.ativo === false || b.admin === false) && id === req.usuario.id) {
+    return res.status(400).json({ erro: 'Você não pode desativar nem tirar o administrador do seu próprio usuário.' });
+  }
+  if (b.ativo !== undefined) {
+    await pool.query('UPDATE usuarios SET ativo = $2, senha_versao = senha_versao + CASE WHEN $2 THEN 0 ELSE 1 END WHERE id = $1', [id, !!b.ativo]);
+  }
+  if (b.admin !== undefined) await pool.query('UPDATE usuarios SET admin = $2 WHERE id = $1', [id, !!b.admin]);
+  res.json({ ok: true });
+}));
+
+app.delete('/api/usuarios/:id', soAdmin, rota(async (req, res) => {
+  const id = Number(req.params.id);
+  if (id === req.usuario.id) return res.status(400).json({ erro: 'Você não pode remover o seu próprio usuário.' });
+  await pool.query('DELETE FROM usuarios WHERE id = $1', [id]);
+  res.json({ ok: true });
+}));
+
 
 // ---------- Logins ----------
 app.get('/api/logins', rota(async (req, res) => {

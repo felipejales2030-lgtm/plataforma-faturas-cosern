@@ -71,6 +71,17 @@ async function migrate() {
       PRIMARY KEY (uc, carregador_id)
     );
     ALTER TABLE contratos ADD COLUMN IF NOT EXISTS tarifa_energia NUMERIC(10,4) NOT NULL DEFAULT 0;
+    CREATE TABLE IF NOT EXISTS usuarios (
+      id SERIAL PRIMARY KEY,
+      nome TEXT NOT NULL,
+      usuario TEXT NOT NULL UNIQUE,
+      senha_hash TEXT NOT NULL,
+      senha_versao INTEGER NOT NULL DEFAULT 1,
+      admin BOOLEAN NOT NULL DEFAULT false,
+      ativo BOOLEAN NOT NULL DEFAULT true,
+      ultimo_acesso TIMESTAMPTZ,
+      criado_em TIMESTAMPTZ DEFAULT now()
+    );
     CREATE TABLE IF NOT EXISTS faturas_pdf (
       numero TEXT PRIMARY KEY REFERENCES faturas(numero) ON DELETE CASCADE,
       pdf BYTEA NOT NULL,

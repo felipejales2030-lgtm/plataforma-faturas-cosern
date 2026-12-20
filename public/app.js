@@ -29,7 +29,7 @@ async function api(caminho, opcoes = {}) {
     headers: opcoes.body ? { 'Content-Type': 'application/json' } : {},
     body: opcoes.body ? JSON.stringify(opcoes.body) : undefined,
   });
-  if (r.status === 401 && caminho !== '/entrar') {
+  if (r.status === 401 && !['/entrar', '/primeiro-acesso', '/eu'].includes(caminho)) {
     mostrarTela('entrar');
     throw new Error('Sessão expirada');
   }
@@ -869,12 +869,108 @@ document.querySelectorAll('nav button').forEach((b) =>
 $('#form-entrar').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    await api('/entrar', { method: 'POST', body: { senha: $('#senha').value } });
+    await api('/entrar', { method: 'POST', body: { usuario: $('#entrar-usuario').value, senha: $('#senha').value } });
     $('#erro-entrar').textContent = '';
+    $('#senha').value = '';
     iniciar();
   } catch (err) {
     $('#erro-entrar').textContent = err.message;
   }
+});
+
+$('#form-primeiro').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if ($('#primeiro-senha').value !== $('#primeiro-senha2').value) {
+    $('#erro-primeiro').textContent = 'As duas senhas novas não são iguais.';
+    return;
+  }
+  try {
+    await api('/primeiro-acesso', {
+      method: 'POST',
+      body: {
+        senha_plataforma: $('#primeiro-senha-plataforma').value,
+        nome: $('#primeiro-nome').value,
+        usuario: $('#primeiro-usuario').value,
+        senha: $('#primeiro-senha').value,
+      },
+    });
+    e.target.reset();
+    $('#erro-primeiro').textContent = '';
+    iniciar();
+  } catch (err) {
+    $('#erro-primeiro').textContent = err.message;
+  }
+});
+
+// ---------- Usuários ----------
+async function carregarUsuarios() {
+  if (!estado.eu || !estado.eu.admin) return;
+  estado.usuarios = await api('/usuarios');
+  desenharUsuarios();
+}
+
+function desenharUsuarios() {
+  const tb = $('#tabela-usuarios');
+  tb.innerHTML = estado.usuarios.map((u) => {
+    const eu = u.id === estado.eu.id;
+    const acesso = u.ultimo_acesso ? new Date(u.ultimo_acesso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'nunca entrou';
+    return `<tr class="${u.ativo ? '' : 'apagado'}">
+      <td>${esc(u.nome)}${eu ? ' <span class="ajuda">(você)</span>' : ''}</td>
+      <td>${esc(u.usuario)}</td>
+      <td>${u.admin ? 'Administrador' : 'Usuário'}</td>
+      <td>${u.ativo ? '<span class="situacao paga">Ativo</span>' : '<span class="situacao vencida">Desativado</span>'}</td>
+      <td>${esc(acesso)}</td>
+      <td class="acoes-linha">${eu ? '' : `
+        <button class="secundario" data-senha-usuario="${u.id}">Nova senha</button>
+        <button class="secundario" data-admin-usuario="${u.id}" data-valor="${u.admin ? '0' : '1'}">${u.admin ? 'Tirar admin' : 'Tornar admin'}</button>
+        <button class="secundario" data-ativo-usuario="${u.id}" data-valor="${u.ativo ? '0' : '1'}">${u.ativo ? 'Desativar' : 'Reativar'}</button>
+        <button class="perigo" data-apagar-usuario="${u.id}">Remover</button>`}
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+$('#form-usuario').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('/usuarios', {
+      method: 'POST',
+      body: { nome: $('#novo-nome').value, usuario: $('#novo-usuario').value, senha: $('#novo-senha').value, admin: $('#novo-admin').checked },
+    });
+    e.target.reset();
+    await carregarUsuarios();
+  } catch (err) { alert(err.message); }
+});
+
+$('#tabela-usuarios').addEventListener('click', async (e) => {
+  const d = e.target.dataset;
+  try {
+    if (d.senhaUsuario) {
+      const nova = prompt('Digite a nova senha provisória (mínimo 8 caracteres):');
+      if (!nova) return;
+      await api('/usuarios/' + d.senhaUsuario, { method: 'PUT', body: { senha: nova } });
+      alert('Senha trocada. Passe a nova senha para a pessoa.');
+    } else if (d.adminUsuario) {
+      await api('/usuarios/' + d.adminUsuario, { method: 'PUT', body: { admin: d.valor === '1' } });
+    } else if (d.ativoUsuario) {
+      await api('/usuarios/' + d.ativoUsuario, { method: 'PUT', body: { ativo: d.valor === '1' } });
+    } else if (d.apagarUsuario) {
+      if (!confirm('Remover este usuário? Ele não conseguirá mais entrar.')) return;
+      await api('/usuarios/' + d.apagarUsuario, { method: 'DELETE' });
+    } else return;
+    await carregarUsuarios();
+  } catch (err) { alert(err.message); }
+});
+
+$('#form-minha-senha').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('#minha-senha-ok').textContent = '';
+  if ($('#minha-nova').value !== $('#minha-nova2').value) return alert('As duas senhas novas não são iguais.');
+  try {
+    await api('/eu/senha', { method: 'PUT', body: { atual: $('#minha-atual').value, nova: $('#minha-nova').value } });
+    e.target.reset();
+    $('#minha-senha-ok').textContent = '✓ Senha trocada';
+  } catch (err) { alert(err.message); }
 });
 
 $('#botao-sair').addEventListener('click', async () => {
@@ -884,11 +980,22 @@ $('#botao-sair').addEventListener('click', async () => {
 
 async function iniciar() {
   try {
-    await carregarTudo();
-    mostrarTela('app');
-    verificarExtensao();
+    estado.eu = await api('/eu');
   } catch (e) {
+    const acesso = await fetch('/api/acesso').then((r) => r.json()).catch(() => ({}));
+    $('#form-entrar').classList.toggle('escondido', !!acesso.primeiro_acesso);
+    $('#form-primeiro').classList.toggle('escondido', !acesso.primeiro_acesso);
     mostrarTela('entrar');
+    return;
+  }
+  $('#usuario-atual').textContent = estado.eu.nome;
+  $('#cartao-usuarios').classList.toggle('escondido', !estado.eu.admin);
+  mostrarTela('app');
+  verificarExtensao();
+  try {
+    await Promise.all([carregarTudo(), carregarUsuarios()]);
+  } catch (e) {
+    console.error(e);
   }
 }
 

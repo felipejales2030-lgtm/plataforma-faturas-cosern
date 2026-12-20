@@ -10,10 +10,22 @@
   <section id="tela-entrar" class="escondido">
     <form id="form-entrar" class="cartao entrar">
       <h1>Faturas Cosern</h1>
-      <p>Digite a senha da plataforma.</p>
+      <p>Entre com seu usuário e senha.</p>
+      <input id="entrar-usuario" placeholder="Usuário" autocomplete="username" autocapitalize="none" required>
       <input type="password" id="senha" placeholder="Senha" autocomplete="current-password" required>
       <button type="submit">Entrar</button>
       <p id="erro-entrar" class="erro"></p>
+    </form>
+    <form id="form-primeiro" class="cartao entrar escondido">
+      <h1>Primeiro acesso</h1>
+      <p>Crie o seu usuário de administrador. Para confirmar que é você, digite também a <b>senha atual da plataforma</b> (a que você usava até hoje). Depois disso ela deixa de valer e cada pessoa entra com o próprio usuário.</p>
+      <input type="password" id="primeiro-senha-plataforma" placeholder="Senha atual da plataforma" autocomplete="off" required>
+      <input id="primeiro-nome" placeholder="Seu nome" required>
+      <input id="primeiro-usuario" placeholder="Usuário (ex.: felipe)" autocomplete="username" autocapitalize="none" required>
+      <input type="password" id="primeiro-senha" placeholder="Nova senha (mínimo 8 caracteres)" autocomplete="new-password" required>
+      <input type="password" id="primeiro-senha2" placeholder="Repita a nova senha" autocomplete="new-password" required>
+      <button type="submit">Criar meu usuário e entrar</button>
+      <p id="erro-primeiro" class="erro"></p>
     </form>
   </section>
 
@@ -21,6 +33,7 @@
     <header>
       <h1>Faturas Cosern x Carregadores</h1>
       <span id="status-extensao" class="etiqueta">Verificando extensão…</span>
+      <span id="usuario-atual" class="usuario-atual"></span>
       <button id="botao-sair" class="discreto">Sair</button>
     </header>
 
@@ -35,6 +48,7 @@
       <button data-aba="usinas">Geradoras solares</button>
       <button data-aba="contratos">Contratos dos locais</button>
       <button data-aba="logins">Logins Cosern</button>
+      <button data-aba="usuarios">Usuários</button>
     </nav>
 
     <main>
@@ -209,6 +223,36 @@
           <table>
             <thead><tr><th>Unidade</th><th>Protocolo</th><th>Faturas contestadas</th><th>Aberto em</th><th>Prazo</th><th>Observação</th><th></th></tr></thead>
             <tbody id="tabela-protocolos"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- USUÁRIOS -->
+      <section id="aba-usuarios" class="aba escondido">
+        <form id="form-minha-senha" class="cartao">
+          <h2>Minha senha</h2>
+          <div class="linha">
+            <input type="password" id="minha-atual" placeholder="Senha atual" autocomplete="current-password" required>
+            <input type="password" id="minha-nova" placeholder="Nova senha (mínimo 8)" autocomplete="new-password" required>
+            <input type="password" id="minha-nova2" placeholder="Repita a nova senha" autocomplete="new-password" required>
+            <button type="submit">Trocar minha senha</button>
+            <span id="minha-senha-ok" class="salvo"></span>
+          </div>
+        </form>
+        <div id="cartao-usuarios" class="cartao escondido">
+          <h2>Usuários da plataforma</h2>
+          <p class="ajuda">Cadastre quem pode entrar. Crie uma senha provisória e passe para a pessoa pessoalmente; ela pode trocar depois em <b>Minha senha</b>.
+            <b>Administrador</b> pode cadastrar e desativar usuários. Usuário desativado não consegue mais entrar.</p>
+          <form id="form-usuario" class="linha">
+            <input id="novo-nome" placeholder="Nome" required>
+            <input id="novo-usuario" placeholder="Usuário (sem espaço)" autocapitalize="none" autocomplete="off" required>
+            <input type="password" id="novo-senha" placeholder="Senha provisória (mínimo 8)" autocomplete="new-password" required>
+            <label class="inline"><input type="checkbox" id="novo-admin"> Administrador</label>
+            <button type="submit">Adicionar usuário</button>
+          </form>
+          <table>
+            <thead><tr><th>Nome</th><th>Usuário</th><th>Tipo</th><th>Situação</th><th>Último acesso</th><th></th></tr></thead>
+            <tbody id="tabela-usuarios"></tbody>
           </table>
         </div>
       </section>
