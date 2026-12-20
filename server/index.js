@@ -158,6 +158,11 @@ const rota = (fn) => (req, res) =>
 const soDigitos = (s) => String(s || '').replace(/\D/g, '');
 
 // ---------- Usuários ----------
+// A extensão do navegador, para a equipe baixar (só quem entrou na plataforma)
+app.get('/api/extensao.zip', (req, res) => {
+  res.download(path.join(__dirname, 'arquivos', 'extensao-faturas-cosern.zip'), 'extensao-faturas-cosern.zip');
+});
+
 app.get('/api/eu', (req, res) => {
   const { id, nome, usuario, admin } = req.usuario;
   res.json({ id, nome, usuario, admin });
