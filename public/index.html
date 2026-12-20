@@ -146,18 +146,19 @@
       <section id="aba-contratos" class="aba escondido">
         <div class="cartao">
           <h2>Quanto cada carregador paga ao dono do local</h2>
-          <p class="ajuda">Cadastre a regra de cada carregador: uma <b>% sobre o valor das recargas</b>, um <b>aluguel fixo por mês</b>, ou os dois.
+          <p class="ajuda">Cadastre a regra de cada carregador: uma <b>% sobre o valor das recargas</b>, um <b>aluguel fixo por mês</b> e/ou a <b>tarifa da energia paga ao dono do local</b> (R$ por kWh; a plataforma multiplica pelo kWh das recargas da Tupi). Use a tarifa quando o carregador não tem conta da Cosern própria.
             A regra vale a partir do mês escolhido. Quando o acordo mudar, cadastre uma regra nova com o novo mês de início; os meses anteriores continuam com a regra antiga.</p>
           <form id="form-contrato" class="linha">
             <select id="contrato-carregador" required><option value="">Carregador…</option></select>
             <label class="inline">A partir de <input type="month" id="contrato-inicio" required></label>
             <label class="inline"><input type="text" id="contrato-percentual" inputmode="decimal" placeholder="0" class="curto"> % das recargas</label>
             <label class="inline">+ R$ <input type="text" id="contrato-aluguel" inputmode="decimal" placeholder="0,00" class="curto"> de aluguel/mês</label>
+            <label class="inline">+ energia ao local: R$ <input type="text" id="contrato-tarifa" inputmode="decimal" placeholder="0,00" class="curto"> por kWh</label>
             <input id="contrato-obs" placeholder="Observação (opcional)">
             <button type="submit">Salvar regra</button>
           </form>
           <table>
-            <thead><tr><th>Carregador</th><th>Vale a partir de</th><th>% das recargas</th><th>Aluguel fixo</th><th>Observação</th><th></th></tr></thead>
+            <thead><tr><th>Carregador</th><th>Vale a partir de</th><th>% das recargas</th><th>Aluguel fixo</th><th>Energia paga ao local</th><th>Observação</th><th></th></tr></thead>
             <tbody id="tabela-contratos"></tbody>
           </table>
         </div>

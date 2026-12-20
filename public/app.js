@@ -208,7 +208,7 @@ $('#tabela-unidades').addEventListener('click', (e) => {
 function desenharContratos() {
   const tb = $('#tabela-contratos');
   if (!estado.contratos.length) {
-    tb.innerHTML = '<tr><td colspan="6" class="sem-dados">Nenhuma regra cadastrada. Cadastre os carregadores na aba Unidades x Carregador primeiro.</td></tr>';
+    tb.innerHTML = '<tr><td colspan="7" class="sem-dados">Nenhuma regra cadastrada ainda.</td></tr>';
     return;
   }
   tb.innerHTML = estado.contratos.map((c) => `
@@ -217,6 +217,7 @@ function desenharContratos() {
       <td>${esc(mesBR(c.inicio))}</td>
       <td>${Number(c.percentual) ? esc(Number(c.percentual).toLocaleString('pt-BR')) + '%' : '—'}</td>
       <td>${Number(c.aluguel) ? esc(real(c.aluguel)) : '—'}</td>
+      <td>${Number(c.tarifa_energia) ? 'R$ ' + esc(Number(c.tarifa_energia).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })) + ' por kWh' : '—'}</td>
       <td>${esc(c.observacao || '')}</td>
       <td><button class="perigo" data-apagar-contrato="${c.id}">Remover</button></td>
     </tr>`).join('');
@@ -232,6 +233,7 @@ $('#form-contrato').addEventListener('submit', async (e) => {
         inicio: $('#contrato-inicio').value,
         percentual: $('#contrato-percentual').value,
         aluguel: $('#contrato-aluguel').value.replace(/\./g, ''),
+        tarifa_energia: $('#contrato-tarifa').value,
         observacao: $('#contrato-obs').value,
       },
     });
@@ -412,7 +414,8 @@ function desenharPainel() {
 
   const p = painel.pendencias || {};
   const avisos = [];
-  if (p.estacoes_sem_carregador) avisos.push(`${p.estacoes_sem_carregador} carregador(es) da Tupi ainda sem unidade consumidora: a receita deles não entra no painel. Ligue-os na aba Unidades x Carregador.`);
+  const semEnergia = linhas.filter((l) => l.receita > 0 && !l.tem_unidade && !l.tarifa_energia).map((l) => l.nome);
+  if (semEnergia.length) avisos.push(`Sem custo de energia (ligue a unidade da Cosern ou informe a tarifa paga ao local): ${semEnergia.join(', ')}.`);
   if (p.unidades_sem_carregador) avisos.push(`${p.unidades_sem_carregador} unidade(s) da Cosern sem carregador: a energia delas não entra no painel.`);
   const semContrato = linhas.filter((l) => l.sem_contrato && l.receita > 0).map((l) => l.nome);
   if (semContrato.length) avisos.push(`Sem regra de comissão/aluguel: ${semContrato.join(', ')}.`);
@@ -431,7 +434,7 @@ function desenharPainel() {
         <td class="num">${l.recargas}</td>
         <td class="num">${kwh(l.kwh)}</td>
         <td class="num">${real(l.receita)}</td>
-        <td class="num">${real(l.energia)}${l.energia_estimada > 0 ? `<span class="estimado">${real(l.energia_estimada)} estimado</span>` : ''}</td>
+        <td class="num">${real(l.energia)}${l.energia_estimada > 0 ? `<span class="estimado">${real(l.energia_estimada)} estimado</span>` : ''}${l.energia_local > 0 ? `<span class="ajuda" style="display:block">${real(l.energia_local)} pago ao local</span>` : ''}</td>
         <td class="num">${real(l.custo_local)}${l.comissao_percentual ? `<span class="ajuda" style="display:block">${pct(l.comissao_percentual)}${l.aluguel ? ' + aluguel' : ''}</span>` : l.aluguel ? '<span class="ajuda" style="display:block">aluguel</span>' : ''}</td>
         <td class="num ${l.lucro < 0 ? 'negativo' : ''}">${real(l.lucro)}</td>
         <td class="num">${pct(l.margem)}</td>

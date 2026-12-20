@@ -1,5 +1,5 @@
 // Integração com a Tupi pela API OCPI 2.2.1 (estações e recargas).
-const { pool } = require('./db');
+const { pool, garantirGrupos } = require('./db');
 
 const BASE = 'https://ocpi.tupinrg.app/2.2.1';
 const LIMITE = 100;
@@ -81,6 +81,8 @@ async function sincronizarTupi({ desde } = {}) {
           [String(l.id), l.name || null, l.address || null, l.city || null]
         );
       }
+
+      await garantirGrupos();
 
       // Recargas: da última sincronização (com folga de 3 dias) ou dos últimos 13 meses
       let inicio = desde;

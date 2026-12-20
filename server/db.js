@@ -60,6 +60,7 @@ async function migrate() {
       observacao TEXT,
       UNIQUE (carregador_id, inicio)
     );
+    ALTER TABLE contratos ADD COLUMN IF NOT EXISTS tarifa_energia NUMERIC(10,4) NOT NULL DEFAULT 0;
     INSERT INTO configuracoes (chave, valor) VALUES
       ('corte_qtd_vencidas', '2'),
       ('corte_dias_atraso', '30'),
@@ -68,4 +69,16 @@ async function migrate() {
   `);
 }
 
-module.exports = { pool, migrate };
+// Todo carregador da Tupi tem um grupo (usado no painel e nos contratos), mesmo sem conta da Cosern
+async function garantirGrupos(cliente = pool) {
+  const { rows } = await cliente.query('SELECT id, nome FROM estacoes WHERE carregador_id IS NULL');
+  for (const e of rows) {
+    const { rows: [c] } = await cliente.query(
+      `INSERT INTO carregadores (nome) VALUES ($1) ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome RETURNING id`,
+      [(e.nome || e.id).trim()]
+    );
+    await cliente.query('UPDATE estacoes SET carregador_id = $1 WHERE id = $2', [c.id, e.id]);
+  }
+}
+
+module.exports = { pool, migrate, garantirGrupos };

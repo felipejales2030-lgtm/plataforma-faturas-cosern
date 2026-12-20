@@ -47,7 +47,7 @@ async function montarPainel(qtdMeses = 12) {
 
   const [{ rows: carregadores }, { rows: contratos }, { rows: receitas }, { rows: faturas }, { rows: pend }] = await Promise.all([
     pool.query('SELECT id, nome FROM carregadores ORDER BY nome'),
-    pool.query('SELECT carregador_id, inicio, percentual, aluguel FROM contratos ORDER BY inicio'),
+    pool.query('SELECT carregador_id, inicio, percentual, aluguel, tarifa_energia FROM contratos ORDER BY inicio'),
     pool.query(`
       SELECT e.carregador_id, to_char(r.inicio AT TIME ZONE 'America/Fortaleza', 'YYYY-MM') AS mes,
              count(*)::int AS recargas, coalesce(sum(r.kwh), 0)::float AS kwh, coalesce(sum(r.valor), 0)::float AS valor
@@ -135,6 +135,7 @@ async function montarPainel(qtdMeses = 12) {
     return vale;
   };
 
+  const temUnidade = new Set([...porUc.values()].map((u) => u.carregador_id));
   const resultado = [];
   for (const item of dados.values()) {
     for (const m of meses) {
@@ -142,16 +143,20 @@ async function montarPainel(qtdMeses = 12) {
       const contrato = contratoNoMes(item.id, m);
       const pct = contrato ? Number(contrato.percentual) : 0;
       const aluguel = contrato ? Number(contrato.aluguel) : 0;
+      const tarifa = contrato ? Number(contrato.tarifa_energia) : 0;
+      x.tarifa_energia = tarifa;
+      x.energia_local = x.kwh * tarifa; // energia paga ao dono do local (kWh da Tupi x tarifa)
       x.comissao_percentual = pct;
       x.comissao = (x.receita * pct) / 100;
       x.aluguel = aluguel;
-      x.energia = x.energia_real + x.energia_estimada;
+      x.energia = x.energia_real + x.energia_estimada + x.energia_local;
       x.custo_local = x.comissao + x.aluguel;
       x.lucro = x.receita - x.energia - x.custo_local;
       x.margem = x.receita ? (x.lucro / x.receita) * 100 : null;
       x.sem_contrato = !contrato;
+      x.tem_unidade = temUnidade.has(item.id);
       x.situacao = m >= mesAtual || x.dias_sem_conta > 0 ? 'provisorio' : 'fechado';
-      for (const k of ['receita', 'kwh', 'energia_real', 'energia_estimada', 'energia', 'comissao', 'custo_local', 'lucro']) {
+      for (const k of ['receita', 'kwh', 'energia_real', 'energia_estimada', 'energia_local', 'energia', 'comissao', 'custo_local', 'lucro']) {
         x[k] = Math.round(x[k] * 100) / 100;
       }
     }

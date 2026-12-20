@@ -2,7 +2,7 @@ const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
 const cookieParser = require('cookie-parser');
-const { pool, migrate } = require('./db');
+const { pool, migrate, garantirGrupos } = require('./db');
 const { calcularAlertas, normalizarFatura, normalizarUnidade } = require('./regras');
 const { migrarTupi, sincronizarTupi, agendarTupi } = require('./tupi');
 const { montarPainel } = require('./painel');
@@ -122,17 +122,18 @@ app.post('/api/contratos', rota(async (req, res) => {
   const inicio = String(req.body.inicio || '').slice(0, 7);
   const percentual = Math.max(0, Number(String(req.body.percentual || 0).replace(',', '.')) || 0);
   const aluguel = Math.max(0, Number(String(req.body.aluguel || 0).replace(',', '.')) || 0);
+  const tarifa = Math.max(0, Number(String(req.body.tarifa_energia || 0).replace(',', '.')) || 0);
   if (!carregadorId || !/^\d{4}-\d{2}$/.test(inicio)) {
     return res.status(400).json({ erro: 'Escolha o carregador e o mês de início.' });
   }
-  if (!percentual && !aluguel) {
-    return res.status(400).json({ erro: 'Informe a % sobre as recargas, o aluguel fixo, ou os dois.' });
+  if (!percentual && !aluguel && !tarifa) {
+    return res.status(400).json({ erro: 'Informe a % sobre as recargas, o aluguel fixo e/ou a tarifa de energia paga ao local.' });
   }
   const { rows } = await pool.query(
-    `INSERT INTO contratos (carregador_id, inicio, percentual, aluguel, observacao) VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO contratos (carregador_id, inicio, percentual, aluguel, tarifa_energia, observacao) VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (carregador_id, inicio) DO UPDATE SET percentual = EXCLUDED.percentual, aluguel = EXCLUDED.aluguel,
-       observacao = EXCLUDED.observacao RETURNING *`,
-    [carregadorId, inicio, percentual, aluguel, String(req.body.observacao || '').trim() || null]
+       tarifa_energia = EXCLUDED.tarifa_energia, observacao = EXCLUDED.observacao RETURNING *`,
+    [carregadorId, inicio, percentual, aluguel, tarifa, String(req.body.observacao || '').trim() || null]
   );
   res.json(rows[0]);
 }));
@@ -305,10 +306,6 @@ app.put('/api/unidades/:uc/estacoes', rota(async (req, res) => {
 
     if (!ids.length) {
       await cliente.query('UPDATE unidades SET carregador_id = NULL WHERE uc = $1', [uc]);
-      if (antigo) {
-        const { rows: [outros] } = await cliente.query('SELECT count(*)::int AS n FROM unidades WHERE carregador_id = $1', [antigo]);
-        if (!outros.n) await cliente.query('UPDATE estacoes SET carregador_id = NULL WHERE carregador_id = $1', [antigo]);
-      }
     } else {
       const { rows: estacoes } = await cliente.query('SELECT id, nome, carregador_id FROM estacoes WHERE id = ANY($1)', [ids]);
       // Se alguma estação já está num grupo (outra unidade do mesmo local), entra nesse grupo
@@ -339,6 +336,7 @@ app.put('/api/unidades/:uc/estacoes', rota(async (req, res) => {
       const { rows: [conflito] } = await cliente.query('SELECT id FROM carregadores WHERE nome = $1 AND id <> $2', [nome, alvo]);
       if (nome && !conflito) await cliente.query('UPDATE carregadores SET nome = $1 WHERE id = $2', [nome, alvo]);
     }
+    await garantirGrupos(cliente);
     // Apaga grupos que ficaram vazios e sem contrato
     await cliente.query(`
       DELETE FROM carregadores c WHERE NOT EXISTS (SELECT 1 FROM unidades u WHERE u.carregador_id = c.id)
@@ -391,6 +389,7 @@ app.use(express.static(path.join(__dirname, '..', 'public')));
 
 migrate()
   .then(migrarTupi)
+  .then(() => garantirGrupos())
   .then(() => {
     app.listen(PORT, () => console.log(`Plataforma no ar na porta ${PORT}`));
     agendarTupi();
