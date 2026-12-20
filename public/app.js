@@ -92,13 +92,14 @@ async function receberDados(m) {
 }
 
 // ---------- Dados ----------
-const estado = { logins: [], carregadores: [], unidades: [], contratos: [], faturas: [], selecionadas: new Set() };
+const estado = { logins: [], carregadores: [], unidades: [], contratos: [], rateios: [], faturas: [], selecionadas: new Set() };
 
 async function carregarTudo() {
-  const [logins, carregadores, unidades, meses, contratos] = await Promise.all([
-    api('/logins'), api('/carregadores'), api('/unidades'), api('/meses'), api('/contratos'),
+  const [logins, carregadores, unidades, meses, contratos, rateios] = await Promise.all([
+    api('/logins'), api('/carregadores'), api('/unidades'), api('/meses'), api('/contratos'), api('/rateios'),
   ]);
-  Object.assign(estado, { logins, carregadores, unidades, contratos });
+  Object.assign(estado, { logins, carregadores, unidades, contratos, rateios });
+  desenharUsinas();
   preencherSelect('#contrato-carregador', carregadores.map((c) => [c.id, c.nome]), 'Carregador…');
   desenharContratos();
   preencherSelect('#filtro-login', logins.map((l) => [l.id, l.nome]), 'Todos os logins');
@@ -163,7 +164,7 @@ $('#tabela-logins').addEventListener('click', async (e) => {
 function desenharUnidades() {
   const tb = $('#tabela-unidades');
   if (!estado.unidades.length) {
-    tb.innerHTML = '<tr><td colspan="5" class="sem-dados">As unidades aparecem aqui depois do primeiro "Entrar e atualizar" na aba Logins Cosern.</td></tr>';
+    tb.innerHTML = '<tr><td colspan="6" class="sem-dados">As unidades aparecem aqui depois do primeiro "Entrar e atualizar" na aba Logins Cosern.</td></tr>';
     return;
   }
   const estacoes = estado.estacoes || [];
@@ -173,16 +174,21 @@ function desenharUnidades() {
   tb.innerHTML = estado.unidades.filter((u) => !/desligad/i.test(u.situacao || '')).map((u) => {
     const ligadas = u.carregador_id ? estacoes.filter((e) => e.carregador_id === u.carregador_id).map((e) => e.id) : [];
     const selects = (ligadas.length ? ligadas : ['']).map((id) => `<select data-uc="${esc(u.uc)}" class="sel-estacao">${opcoes(id)}</select>`).join('<br>');
+    const usina = u.tipo === 'usina';
     const mais = ligadas.length
       ? `<span class="salvo">✓ Salvo</span><br><button class="secundario mini" data-mais="${esc(u.uc)}">+ outro carregador</button>`
       : '<span class="ajuda pendente">ainda não escolhido</span>';
+    const tipo = `<select class="sel-tipo" data-uc="${esc(u.uc)}">
+        <option value="consumo" ${usina ? '' : 'selected'}>Carregador</option>
+        <option value="usina" ${usina ? 'selected' : ''}>Geradora solar</option></select>`;
     return `
     <tr>
       <td class="nowrap">${esc(formatarUc(u))}</td>
       <td>${esc(u.endereco)}</td>
       <td>${esc(u.situacao)}</td>
       <td>${esc(u.login_nome)}</td>
-      <td class="estacoes-uc" data-uc="${esc(u.uc)}">${selects}${mais}</td>
+      <td>${tipo}</td>
+      <td class="estacoes-uc" data-uc="${esc(u.uc)}">${usina ? '<span class="ajuda">Geradora solar: defina o rateio na aba <b>Geradoras solares</b></span>' : selects + mais}</td>
     </tr>`;
   }).join('');
 }
@@ -197,6 +203,11 @@ async function salvarEstacoesDaUnidade(uc) {
 }
 
 $('#tabela-unidades').addEventListener('change', (e) => {
+  if (e.target.matches('select.sel-tipo')) {
+    api(`/unidades/${e.target.dataset.uc}/tipo`, { method: 'PUT', body: { tipo: e.target.value } })
+      .then(carregarTudo).catch((err) => alert(err.message));
+    return;
+  }
   if (e.target.matches('select.sel-estacao')) salvarEstacoesDaUnidade(e.target.dataset.uc).catch((err) => alert(err.message));
 });
 $('#tabela-unidades').addEventListener('click', (e) => {
@@ -207,6 +218,55 @@ $('#tabela-unidades').addEventListener('click', (e) => {
   s.dataset.uc = uc;
   s.innerHTML = '<option value="">— escolher —</option>' + (estado.estacoes || []).map((x) => `<option value="${esc(x.id)}">${esc(x.nome || x.id)}</option>`).join('');
   e.target.before(s, document.createElement('br'));
+});
+
+// ---------- Geradoras solares ----------
+function desenharUsinas() {
+  const usinas = estado.unidades.filter((u) => u.tipo === 'usina' && !/desligad/i.test(u.situacao || ''));
+  const el = $('#lista-usinas');
+  if (!usinas.length) {
+    el.innerHTML = '<p class="sem-dados">Nenhuma unidade marcada como geradora solar ainda.</p>';
+    return;
+  }
+  const opcoes = (sel) => '<option value="">— carregador —</option>' +
+    estado.carregadores.map((c) => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}</option>`).join('');
+  const linha = (r = {}) => `<div class="linha-rateio">
+      <select class="rateio-carregador">${opcoes(r.carregador_id)}</select>
+      <input class="rateio-pct curto" inputmode="decimal" value="${r.percentual ? String(r.percentual).replace('.', ',') : ''}" placeholder="0"> %
+      <button class="perigo mini" data-remover-linha>×</button></div>`;
+  el.innerHTML = usinas.map((u) => {
+    const rateio = estado.rateios.filter((r) => r.uc === u.uc);
+    const soma = rateio.reduce((s, r) => s + r.percentual, 0);
+    return `<div class="usina" data-uc="${esc(u.uc)}">
+      <h3>UC ${esc(formatarUc(u))} <span class="ajuda">· ${esc(u.endereco)} · login ${esc(u.login_nome)}</span></h3>
+      <div class="linhas-rateio">${(rateio.length ? rateio : [{}]).map(linha).join('')}</div>
+      <div class="acoes">
+        <button class="secundario mini" data-mais-rateio>+ carregador</button>
+        <button class="mini" data-salvar-rateio>Salvar rateio</button>
+        <span class="ajuda soma-rateio">${rateio.length ? `Soma: ${soma.toLocaleString('pt-BR')}%${soma < 100 ? ' (falta ' + (100 - soma).toLocaleString('pt-BR') + '%)' : ' ✓'}` : 'Sem rateio ainda'}</span>
+      </div>
+    </div>`;
+  }).join('');
+  el.dataset.modelo = linha();
+}
+
+$('#lista-usinas').addEventListener('click', async (e) => {
+  const bloco = e.target.closest('.usina');
+  if (!bloco) return;
+  if (e.target.matches('[data-mais-rateio]')) {
+    bloco.querySelector('.linhas-rateio').insertAdjacentHTML('beforeend', $('#lista-usinas').dataset.modelo);
+  } else if (e.target.matches('[data-remover-linha]')) {
+    e.target.closest('.linha-rateio').remove();
+  } else if (e.target.matches('[data-salvar-rateio]')) {
+    const itens = [...bloco.querySelectorAll('.linha-rateio')].map((l) => ({
+      carregador_id: l.querySelector('.rateio-carregador').value,
+      percentual: l.querySelector('.rateio-pct').value,
+    }));
+    try {
+      await api('/rateios/' + bloco.dataset.uc, { method: 'PUT', body: { itens } });
+      await carregarTudo();
+    } catch (err) { alert(err.message); }
+  }
 });
 
 // ---------- Contratos ----------
@@ -273,7 +333,8 @@ function situacaoDe(f) {
 
 // Aba de carregador escolhida: '' = todos, 'sem' = unidades sem carregador, ou o id do carregador
 estado.abaCarregador = '';
-const chaveCarregador = (f) => (f.carregador_id ? String(f.carregador_id) : 'sem');
+const chaveCarregador = (f) => (f.tipo === 'usina' ? 'usina' : f.carregador_id ? String(f.carregador_id) : 'sem');
+const nomeGrupo = (f) => (f.tipo === 'usina' ? 'Geradoras solares' : f.carregador_nome || 'Sem carregador');
 
 function faturasDoStatus() {
   const filtro = $('#filtro-status').value;
@@ -293,7 +354,7 @@ function desenharAbasCarregadores() {
   const grupos = new Map();
   for (const f of faturasDoStatus()) {
     const k = chaveCarregador(f);
-    if (!grupos.has(k)) grupos.set(k, { nome: f.carregador_nome || 'Sem carregador', qtd: 0, vencidas: 0 });
+    if (!grupos.has(k)) grupos.set(k, { nome: nomeGrupo(f), qtd: 0, vencidas: 0 });
     const g = grupos.get(k);
     g.qtd++;
     if (situacaoDe(f)[0] === 'vencida') g.vencidas++;
@@ -325,7 +386,7 @@ function desenharFaturas() {
     const grupos = new Map();
     for (const f of lista) {
       const k = chaveCarregador(f);
-      if (!grupos.has(k)) grupos.set(k, { nome: f.carregador_nome || 'Sem carregador', itens: [] });
+      if (!grupos.has(k)) grupos.set(k, { nome: nomeGrupo(f), itens: [] });
       grupos.get(k).itens.push(f);
     }
     const ordenados = [...grupos.entries()].sort((a, b) => (a[0] === 'sem') - (b[0] === 'sem') || a[1].nome.localeCompare(b[1].nome));
@@ -470,6 +531,7 @@ function desenharPainel() {
   const avisos = [];
   const semEnergia = linhas.filter((l) => l.receita > 0 && !l.tem_unidade && !l.tarifa_energia).map((l) => l.nome);
   if (semEnergia.length) avisos.push(`Sem custo de energia (ligue a unidade da Cosern ou informe a tarifa paga ao local): ${semEnergia.join(', ')}.`);
+  if (p.usinas_sem_rateio) avisos.push(`${p.usinas_sem_rateio} geradora(s) solar(es) com rateio abaixo de 100%: parte da conta delas não entra no painel.`);
   if (p.unidades_sem_carregador) avisos.push(`${p.unidades_sem_carregador} unidade(s) da Cosern sem carregador: a energia delas não entra no painel.`);
   const semContrato = linhas.filter((l) => l.sem_contrato && l.receita > 0).map((l) => l.nome);
   if (semContrato.length) avisos.push(`Sem regra de comissão/aluguel: ${semContrato.join(', ')}.`);

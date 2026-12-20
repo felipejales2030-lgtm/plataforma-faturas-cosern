@@ -56,13 +56,21 @@ async function montarPainel(qtdMeses = 12) {
         AND coalesce(r.status, '') NOT IN ('INVALID')
       GROUP BY 1, 2`, [primeiroDia]),
     pool.query(`
+      -- Contas das unidades dos carregadores, e contas das geradoras solares divididas pelo rateio
       SELECT f.uc, u.carregador_id, f.valor::float AS valor, f.mes_referencia,
              to_char(f.periodo_inicio, 'YYYY-MM-DD') AS periodo_inicio, to_char(f.periodo_fim, 'YYYY-MM-DD') AS periodo_fim
       FROM faturas f JOIN unidades u ON u.uc = f.uc
-      WHERE u.carregador_id IS NOT NULL AND f.valor IS NOT NULL`),
+      WHERE u.tipo <> 'usina' AND u.carregador_id IS NOT NULL AND f.valor IS NOT NULL
+      UNION ALL
+      SELECT f.uc || ':' || r.carregador_id, r.carregador_id, (f.valor * r.percentual / 100)::float, f.mes_referencia,
+             to_char(f.periodo_inicio, 'YYYY-MM-DD'), to_char(f.periodo_fim, 'YYYY-MM-DD')
+      FROM faturas f JOIN unidades u ON u.uc = f.uc JOIN rateio_usina r ON r.uc = u.uc
+      WHERE u.tipo = 'usina' AND f.valor IS NOT NULL`),
     pool.query(`
       SELECT (SELECT count(*) FROM estacoes WHERE carregador_id IS NULL)::int AS estacoes_sem_carregador,
-             (SELECT count(*) FROM unidades WHERE carregador_id IS NULL AND coalesce(situacao,'') <> 'DESLIGADA')::int AS unidades_sem_carregador,
+             (SELECT count(*) FROM unidades WHERE carregador_id IS NULL AND tipo <> 'usina' AND coalesce(situacao,'') <> 'DESLIGADA')::int AS unidades_sem_carregador,
+             (SELECT count(*) FROM unidades u WHERE u.tipo = 'usina' AND coalesce(situacao,'') <> 'DESLIGADA'
+                AND coalesce((SELECT sum(percentual) FROM rateio_usina r WHERE r.uc = u.uc), 0) < 100)::int AS usinas_sem_rateio,
              (SELECT max(terminada_em) FROM sincronizacoes_tupi WHERE erro IS NULL) AS ultima_tupi,
              (SELECT erro FROM sincronizacoes_tupi ORDER BY id DESC LIMIT 1) AS ultimo_erro_tupi`),
   ]);

@@ -180,7 +180,7 @@ app.get('/api/faturas', rota(async (req, res) => {
   const { rows } = await pool.query(`
     SELECT f.*, to_char(f.vencimento, 'YYYY-MM-DD') AS vencimento,
            to_char(f.data_pagamento, 'YYYY-MM-DD') AS data_pagamento,
-           u.endereco, u.codigo_aneel, u.login_id, u.carregador_id, l.documento, l.nome AS login_nome, c.nome AS carregador_nome
+           u.endereco, u.codigo_aneel, u.login_id, u.carregador_id, u.tipo, l.documento, l.nome AS login_nome, c.nome AS carregador_nome
     FROM faturas f
     JOIN unidades u ON u.uc = f.uc
     LEFT JOIN logins l ON l.id = u.login_id
@@ -292,6 +292,53 @@ app.put('/api/estacoes/:id', rota(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// Tipo da unidade: 'consumo' (alimenta carregadores) ou 'usina' (geradora solar)
+app.put('/api/unidades/:uc/tipo', rota(async (req, res) => {
+  const tipo = req.body.tipo === 'usina' ? 'usina' : 'consumo';
+  if (tipo === 'usina') {
+    await pool.query("UPDATE unidades SET tipo = 'usina', carregador_id = NULL WHERE uc = $1", [req.params.uc]);
+  } else {
+    await pool.query("UPDATE unidades SET tipo = 'consumo' WHERE uc = $1", [req.params.uc]);
+    await pool.query('DELETE FROM rateio_usina WHERE uc = $1', [req.params.uc]);
+  }
+  res.json({ ok: true });
+}));
+
+// Rateio das geradoras solares: % da conta da usina que vai para cada carregador
+app.get('/api/rateios', rota(async (req, res) => {
+  const { rows } = await pool.query(`
+    SELECT r.uc, r.carregador_id, r.percentual::float AS percentual, c.nome AS carregador_nome
+    FROM rateio_usina r JOIN carregadores c ON c.id = r.carregador_id ORDER BY c.nome`);
+  res.json(rows);
+}));
+
+app.put('/api/rateios/:uc', rota(async (req, res) => {
+  const itens = (req.body.itens || [])
+    .map((i) => ({ carregador_id: Number(i.carregador_id), percentual: Number(String(i.percentual || 0).replace(',', '.')) || 0 }))
+    .filter((i) => i.carregador_id && i.percentual > 0);
+  const soma = itens.reduce((s, i) => s + i.percentual, 0);
+  if (soma > 100.001) return res.status(400).json({ erro: `A soma passou de 100% (${soma.toLocaleString('pt-BR')}%).` });
+  const cliente = await pool.connect();
+  try {
+    await cliente.query('BEGIN');
+    await cliente.query('DELETE FROM rateio_usina WHERE uc = $1', [req.params.uc]);
+    for (const i of itens) {
+      await cliente.query(
+        `INSERT INTO rateio_usina (uc, carregador_id, percentual) VALUES ($1, $2, $3)
+         ON CONFLICT (uc, carregador_id) DO UPDATE SET percentual = rateio_usina.percentual + EXCLUDED.percentual`,
+        [req.params.uc, i.carregador_id, i.percentual]
+      );
+    }
+    await cliente.query('COMMIT');
+  } catch (e) {
+    await cliente.query('ROLLBACK');
+    throw e;
+  } finally {
+    cliente.release();
+  }
+  res.json({ ok: true, soma });
+}));
+
 // Liga uma unidade consumidora a uma ou mais estações da Tupi.
 // Unidade e estações ficam no mesmo "carregador" (grupo usado no painel e nos contratos).
 app.put('/api/unidades/:uc/estacoes', rota(async (req, res) => {
@@ -341,7 +388,8 @@ app.put('/api/unidades/:uc/estacoes', rota(async (req, res) => {
     await cliente.query(`
       DELETE FROM carregadores c WHERE NOT EXISTS (SELECT 1 FROM unidades u WHERE u.carregador_id = c.id)
         AND NOT EXISTS (SELECT 1 FROM estacoes e WHERE e.carregador_id = c.id)
-        AND NOT EXISTS (SELECT 1 FROM contratos ct WHERE ct.carregador_id = c.id)`);
+        AND NOT EXISTS (SELECT 1 FROM contratos ct WHERE ct.carregador_id = c.id)
+        AND NOT EXISTS (SELECT 1 FROM rateio_usina r WHERE r.carregador_id = c.id)`);
     await cliente.query('COMMIT');
   } catch (e) {
     await cliente.query('ROLLBACK');

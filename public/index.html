@@ -31,6 +31,7 @@
       <button data-aba="alertas">Alertas</button>
       <button data-aba="faturas">Faturas</button>
       <button data-aba="unidades">Unidades x Carregador</button>
+      <button data-aba="usinas">Geradoras solares</button>
       <button data-aba="contratos">Contratos dos locais</button>
       <button data-aba="logins">Logins Cosern</button>
     </nav>
@@ -136,9 +137,19 @@
           <h2>Qual carregador da Tupi fica em cada unidade consumidora</h2>
           <p class="ajuda">Escolha o carregador da Tupi de cada unidade. Salva na hora e fica gravado. Se a mesma conta de energia alimenta dois carregadores, use "+ outro carregador".</p>
           <table>
-            <thead><tr><th>Unidade</th><th>Endereço</th><th>Situação</th><th>Login</th><th>Carregador na Tupi</th></tr></thead>
+            <thead><tr><th>Unidade</th><th>Endereço</th><th>Situação</th><th>Login</th><th>Tipo</th><th>Carregador na Tupi</th></tr></thead>
             <tbody id="tabela-unidades"></tbody>
           </table>
+        </div>
+      </section>
+
+      <!-- USINAS -->
+      <section id="aba-usinas" class="aba escondido">
+        <div class="cartao">
+          <h2>Geradoras solares</h2>
+          <p class="ajuda">Para marcar uma unidade como geradora solar, vá na aba <b>Unidades x Carregador</b> e mude o <b>Tipo</b> dela para "Geradora solar".
+            Aqui você diz quanto (%) da conta de cada geradora vai para cada carregador. O painel soma essa parte no custo de energia do carregador.</p>
+          <div id="lista-usinas"></div>
         </div>
       </section>
 

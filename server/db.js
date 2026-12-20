@@ -60,6 +60,13 @@ async function migrate() {
       observacao TEXT,
       UNIQUE (carregador_id, inicio)
     );
+    ALTER TABLE unidades ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'consumo';
+    CREATE TABLE IF NOT EXISTS rateio_usina (
+      uc TEXT NOT NULL REFERENCES unidades(uc) ON DELETE CASCADE,
+      carregador_id INTEGER NOT NULL REFERENCES carregadores(id) ON DELETE CASCADE,
+      percentual NUMERIC(6,2) NOT NULL,
+      PRIMARY KEY (uc, carregador_id)
+    );
     ALTER TABLE contratos ADD COLUMN IF NOT EXISTS tarifa_energia NUMERIC(10,4) NOT NULL DEFAULT 0;
     INSERT INTO configuracoes (chave, valor) VALUES
       ('corte_qtd_vencidas', '2'),

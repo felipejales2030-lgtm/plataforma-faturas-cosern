@@ -71,3 +71,7 @@ select.sel-estacao { max-width: 340px; margin: 2px 0; }
 .contagem { display: inline-block; margin-left: 6px; font-size: 11px; background: rgba(0,0,0,.08); border-radius: 99px; padding: 1px 7px; }
 .contagem.vencida { background: #fde3e1; color: #9c1c14; }
 tr.grupo td { background: #eef5f1; font-weight: 700; color: #1d2a24; padding-top: 10px; }
+.usina { border: 1px solid #e3e9e5; border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
+.usina h3 { margin: 0 0 8px; font-size: 15px; }
+.linha-rateio { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+.linha-rateio select { max-width: 380px; }
