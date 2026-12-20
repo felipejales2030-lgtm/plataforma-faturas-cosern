@@ -304,6 +304,12 @@ app.put('/api/unidades/:uc/tipo', rota(async (req, res) => {
   res.json({ ok: true });
 }));
 
+app.put('/api/unidades/:uc/geracao', rota(async (req, res) => {
+  const n = Number(String(req.body.geracao_kwh_mes ?? '').replace(/\./g, '').replace(',', '.'));
+  await pool.query('UPDATE unidades SET geracao_kwh_mes = $1 WHERE uc = $2', [Number.isFinite(n) && n > 0 ? n : null, req.params.uc]);
+  res.json({ ok: true });
+}));
+
 // Rateio das geradoras solares: % da conta da usina que vai para cada carregador
 app.get('/api/rateios', rota(async (req, res) => {
   const { rows } = await pool.query(`

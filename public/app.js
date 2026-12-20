@@ -239,10 +239,12 @@ function desenharUsinas() {
     const soma = rateio.reduce((s, r) => s + r.percentual, 0);
     return `<div class="usina" data-uc="${esc(u.uc)}">
       <h3>UC ${esc(formatarUc(u))} <span class="ajuda">· ${esc(u.endereco)} · login ${esc(u.login_nome)}</span></h3>
+      <label class="inline">Geração média: <input class="geracao curto" inputmode="decimal" value="${u.geracao_kwh_mes ? Number(u.geracao_kwh_mes).toLocaleString('pt-BR') : ''}" placeholder="0"> kWh por mês <span class="ajuda">(opcional, só informativo por enquanto)</span></label>
+      <p class="ajuda" style="margin:8px 0 4px">Para quais carregadores vão os créditos desta usina, e quanto % para cada um:</p>
       <div class="linhas-rateio">${(rateio.length ? rateio : [{}]).map(linha).join('')}</div>
       <div class="acoes">
         <button class="secundario mini" data-mais-rateio>+ carregador</button>
-        <button class="mini" data-salvar-rateio>Salvar rateio</button>
+        <button class="mini" data-salvar-rateio>Salvar</button>
         <span class="ajuda soma-rateio">${rateio.length ? `Soma: ${soma.toLocaleString('pt-BR')}%${soma < 100 ? ' (falta ' + (100 - soma).toLocaleString('pt-BR') + '%)' : ' ✓'}` : 'Sem rateio ainda'}</span>
       </div>
     </div>`;
@@ -258,6 +260,7 @@ $('#lista-usinas').addEventListener('click', async (e) => {
   } else if (e.target.matches('[data-remover-linha]')) {
     e.target.closest('.linha-rateio').remove();
   } else if (e.target.matches('[data-salvar-rateio]')) {
+    await api(`/unidades/${bloco.dataset.uc}/geracao`, { method: 'PUT', body: { geracao_kwh_mes: bloco.querySelector('.geracao').value } });
     const itens = [...bloco.querySelectorAll('.linha-rateio')].map((l) => ({
       carregador_id: l.querySelector('.rateio-carregador').value,
       percentual: l.querySelector('.rateio-pct').value,
